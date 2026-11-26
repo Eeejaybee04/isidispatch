@@ -77,7 +77,7 @@ end $$;
 -- -----------------------------------------------------------------------------
 create table public.settings (
   key          text primary key,
-  value        jsonb not null,
+  value        jsonb,
   description  text,
   is_public    boolean not null default false, -- exposed to the public booking site
   updated_by   uuid,

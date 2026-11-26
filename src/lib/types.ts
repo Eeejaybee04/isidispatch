@@ -1,0 +1,98 @@
+export type AppRole = 'super_admin' | 'dispatcher' | 'driver' | 'vehicle_owner';
+export type BookingStatus =
+  | 'pending' | 'confirmed' | 'assigned' | 'accepted' | 'driver_en_route'
+  | 'driver_arrived' | 'passenger_picked_up' | 'trip_completed' | 'cancelled';
+export type PaymentStatus = 'unpaid' | 'awaiting_verification' | 'partially_paid' | 'paid' | 'refunded';
+export type PaymentMethod = 'cash' | 'bank_transfer' | 'bsp_pay' | 'eftpos' | 'corporate_account' | 'other';
+export type BookingSource = 'website' | 'phone' | 'whatsapp' | 'facebook' | 'walk_in' | 'corporate';
+export type BookingType = 'ride_now' | 'scheduled';
+export type DriverAvailability = 'available' | 'busy' | 'on_trip' | 'offline';
+export type VehicleStatus = 'available' | 'on_trip' | 'under_maintenance' | 'out_of_service' | 'inactive';
+export type VehicleCategory = 'sedan' | 'suv' | 'van' | 'minibus' | 'ute' | 'other';
+export type FareType = 'fixed' | 'zone_to_zone' | 'minimum' | 'airport_transfer' | 'scheduled_transfer'
+  | 'hourly_hire' | 'daily_hire' | 'custom_quote';
+export type ExpenseCategory = 'fuel' | 'driver_wages' | 'driver_bonus' | 'maintenance' | 'spare_parts'
+  | 'fleetcare_subscription' | 'other';
+
+export interface Location {
+  id: string; code: string; name: string; province: string | null; timezone: string; is_active: boolean;
+  operating_hours: Record<string, { open: string; close: string }>; contact_phone: string | null;
+  contact_whatsapp: string | null; sort_order: number;
+}
+export interface Zone { id: string; location_id: string; name: string; description: string | null; is_active: boolean; sort_order: number }
+export interface Profile { id: string; full_name: string; phone: string | null; role: AppRole | null; is_active: boolean }
+
+export interface Booking {
+  id: string; reference: string; location_id: string; customer_id: string | null;
+  customer_name: string; customer_phone: string | null; pickup_location: string; pickup_landmark: string | null;
+  pickup_zone_id: string | null; destination: string; destination_zone_id: string | null; passengers: number;
+  booking_type: BookingType; scheduled_at: string | null; vehicle_category: VehicleCategory | null;
+  instructions: string | null; source: BookingSource; status: BookingStatus; estimated_fare: number | null;
+  confirmed_fare: number | null; driver_id: string | null; vehicle_id: string | null; assigned_at: string | null;
+  estimated_pickup_at: string | null; payment_status: PaymentStatus; amount_paid: number;
+  intended_payment_method: PaymentMethod | null; tracking_token: string; cancel_reason: string | null;
+  completed_at: string | null; cancelled_at: string | null; created_at: string; updated_at: string;
+  pickup_lat: number | null; pickup_lng: number | null;
+}
+
+export interface Driver {
+  id: string; profile_id: string | null; location_id: string; full_name: string; phone: string | null;
+  licence_number: string | null; licence_expiry: string | null; availability: DriverAvailability;
+  is_active: boolean; notes: string | null;
+}
+export interface DriverBoardRow extends Driver {
+  vehicle_id: string | null; registration_number: string | null; make: string | null; model: string | null;
+  colour: string | null; category: VehicleCategory | null; seating_capacity: number | null;
+  vehicle_status: VehicleStatus | null; active_booking_id: string | null;
+}
+export interface Vehicle {
+  id: string; location_id: string; owner_id: string | null; registration_number: string; make: string; model: string;
+  year: number | null; colour: string | null; category: VehicleCategory; seating_capacity: number; status: VehicleStatus;
+  registration_expiry: string | null; insurance_expiry: string | null; management_fee_percent: number; notes: string | null;
+}
+export interface VehicleOwner {
+  id: string; full_name: string; phone: string | null; email: string | null; bank_name: string | null;
+  bank_account_name: string | null; bank_account_number: string | null; notes: string | null; is_active: boolean;
+}
+export interface FareRule {
+  id: string; location_id: string; fare_type: FareType; name: string; pickup_zone_id: string | null;
+  destination_zone_id: string | null; vehicle_category: VehicleCategory | null; amount: number | null;
+  unit: 'trip' | 'hour' | 'day'; is_bidirectional: boolean; is_active: boolean; notes: string | null;
+}
+export interface Payment {
+  id: string; booking_id: string; location_id: string; driver_id: string | null; kind: 'payment' | 'refund';
+  amount: number; method: PaymentMethod; collection: 'driver_cash' | 'company_account';
+  status: 'pending_verification' | 'verified' | 'rejected'; reference_number: string | null; proof_path: string | null;
+  notes: string | null; recorded_by: string; recorded_at: string; verified_by: string | null; verified_at: string | null;
+  rejection_reason: string | null; cash_remitted_at: string | null;
+}
+export interface CustomerStats {
+  id: string; full_name: string; phone: string; preferred_location_id: string | null; notes: string | null;
+  is_corporate: boolean; created_at: string; total_bookings: number; completed_bookings: number;
+  outstanding_amount: number; last_booking_at: string | null;
+}
+export interface Notification {
+  id: string; user_id: string; type: string; title: string; body: string | null; booking_id: string | null;
+  read_at: string | null; created_at: string;
+}
+export interface HistoryRow {
+  id: string; booking_id: string; event: string; from_status: BookingStatus | null; to_status: BookingStatus | null;
+  driver_id: string | null; changed_by: string | null; actor_role: string; note: string | null; created_at: string;
+}
+
+export interface PublicLocation {
+  id: string; code: string; name: string; province: string | null; contact_phone: string | null;
+  contact_whatsapp: string | null; operating_hours: Record<string, { open: string; close: string }>;
+  is_open_now: boolean; zones: { id: string; name: string }[];
+}
+export interface BookingOptions { locations: PublicLocation[]; settings: Record<string, unknown> }
+export interface PublicBookingResult { reference: string; tracking_token: string; status: BookingStatus; duplicate: boolean }
+export interface TrackedBooking {
+  reference: string; status: BookingStatus; booking_type: BookingType; scheduled_at: string | null; created_at: string;
+  customer_name: string; passengers: number; pickup_location: string; pickup_landmark: string | null; destination: string;
+  estimated_fare: number | null; confirmed_fare: number | null; estimated_pickup_at: string | null;
+  payment_status: PaymentStatus; location: { name: string; code: string; contact_phone: string | null; contact_whatsapp: string | null };
+  driver_name: string | null;
+  vehicle: { registration: string; make: string; model: string; colour: string | null; category: VehicleCategory } | null;
+  can_cancel: boolean; timeline: { status: BookingStatus; at: string }[];
+}

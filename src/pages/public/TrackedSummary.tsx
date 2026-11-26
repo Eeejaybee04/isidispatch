@@ -1,0 +1,83 @@
+import { Check, MessageCircle, Phone } from 'lucide-react';
+import { Card, PaymentBadge, StatusBadge, cx } from '@/components/ui';
+import { BOOKING_STATUS, CUSTOMER_STEPS, VEHICLE_CATEGORIES } from '@/lib/constants';
+import { displayPhone, kina, pngDateTime, waLink } from '@/lib/format';
+import type { TrackedBooking } from '@/lib/types';
+import { siteUrl } from '@/lib/publicApi';
+
+export function shareText(b: TrackedBooking, token: string) {
+  return `IsiFleets booking ${b.reference}\n${b.pickup_location} → ${b.destination}\n` +
+    `${b.booking_type === 'scheduled' ? `Pickup: ${pngDateTime(b.scheduled_at)}\n` : ''}` +
+    `Track: ${siteUrl()}/track/${token}`;
+}
+
+export function TrackedSummary({ b, token }: { b: TrackedBooking; token: string }) {
+  const step = BOOKING_STATUS[b.status].step;
+  const fare = b.confirmed_fare ?? b.estimated_fare;
+  const contactWa = b.location.contact_whatsapp;
+  return (
+    <div className="space-y-4">
+      <Card>
+        <div className="p-5">
+          <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Booking reference</p>
+          <p className="mt-1 font-mono text-2xl font-bold tracking-wider text-brand-800">{b.reference}</p>
+          <div className="mt-2 flex flex-wrap gap-2"><StatusBadge status={b.status} />{fare != null && <PaymentBadge status={b.payment_status} />}</div>
+          {b.status === 'cancelled' && <p className="mt-2 text-sm text-red-700">This booking was cancelled.</p>}
+        </div>
+        {b.status !== 'cancelled' && (
+          <ol className="grid grid-cols-4 gap-1 border-t border-gray-100 px-5 py-4 sm:grid-cols-8">
+            {CUSTOMER_STEPS.map((s) => {
+              const done = BOOKING_STATUS[s].step <= step;
+              return (
+                <li key={s} className="flex flex-col items-center text-center">
+                  <span className={cx('flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold',
+                    done ? 'bg-brand-600 text-white' : 'bg-gray-200 text-gray-500')}>{done ? <Check className="h-3.5 w-3.5" /> : BOOKING_STATUS[s].step}</span>
+                  <span className={cx('mt-1 text-[10px] leading-tight', done ? 'text-ink' : 'text-gray-400')}>{BOOKING_STATUS[s].label}</span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </Card>
+
+      <Card>
+        <dl className="divide-y divide-gray-100 text-sm">
+          {[
+            ['Location', b.location.name],
+            ['Pickup', <>{b.pickup_location}{b.pickup_landmark && <span className="block text-xs text-gray-500">Landmark: {b.pickup_landmark}</span>}</>],
+            ['Destination', b.destination],
+            ['When', b.booking_type === 'scheduled' ? pngDateTime(b.scheduled_at) : 'Ride now'],
+            ['Passengers', b.passengers],
+            [b.confirmed_fare != null ? 'Confirmed fare' : 'Estimated fare', fare != null ? kina(fare) : 'Dispatch will confirm'],
+            ...(b.estimated_pickup_at ? [['Estimated pickup', pngDateTime(b.estimated_pickup_at)]] : []),
+            ...(b.driver_name ? [['Driver', b.driver_name]] : []),
+            ...(b.vehicle ? [['Vehicle', <>
+              <span className="font-mono font-semibold">{b.vehicle.registration}</span>
+              <span className="block text-xs text-gray-500">{[b.vehicle.colour, b.vehicle.make, b.vehicle.model, VEHICLE_CATEGORIES[b.vehicle.category]].filter(Boolean).join(' · ')}</span>
+            </>]] : []),
+          ].map(([k, v], i) => (
+            <div key={i} className="flex gap-4 px-5 py-3"><dt className="w-32 shrink-0 text-gray-500">{k}</dt><dd className="min-w-0 flex-1 font-medium text-ink">{v}</dd></div>
+          ))}
+        </dl>
+      </Card>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <a href={waLink(null, shareText(b, token))} target="_blank" rel="noreferrer"
+          className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-[#1f9d55] px-4 font-semibold text-white hover:bg-[#188046]">
+          <MessageCircle className="h-5 w-5" /> Share via WhatsApp
+        </a>
+        {contactWa ? (
+          <a href={waLink(contactWa, `Hello IsiFleets, about my booking ${b.reference}`)} target="_blank" rel="noreferrer"
+            className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-white px-4 font-semibold text-ink ring-1 ring-gray-300 hover:bg-gray-50">
+            <MessageCircle className="h-5 w-5 text-brand-600" /> Message IsiFleets {b.location.name}
+          </a>
+        ) : b.location.contact_phone ? (
+          <a href={`tel:${b.location.contact_phone}`} className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-white px-4 font-semibold text-ink ring-1 ring-gray-300">
+            <Phone className="h-5 w-5 text-brand-600" /> Call {displayPhone(b.location.contact_phone)}
+          </a>
+        ) : null}
+      </div>
+      <p className="text-center text-xs text-gray-500">For your safety, please contact IsiFleets through the official channel rather than the driver directly.</p>
+    </div>
+  );
+}

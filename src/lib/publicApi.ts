@@ -1,0 +1,38 @@
+import { rpc } from './supabase';
+import type { BookingOptions, PublicBookingResult, TrackedBooking } from './types';
+
+const OPTIONS_CACHE = 'isd.options.v1';
+
+/** Booking options (locations, zones, public settings). Cached locally so the form opens instantly on slow networks. */
+export async function getBookingOptions(): Promise<BookingOptions> {
+  const data = await rpc<BookingOptions>('get_booking_options');
+  try { localStorage.setItem(OPTIONS_CACHE, JSON.stringify(data)); } catch { /* ignore */ }
+  return data;
+}
+export function cachedBookingOptions(): BookingOptions | undefined {
+  try { const s = localStorage.getItem(OPTIONS_CACHE); return s ? JSON.parse(s) : undefined; } catch { return undefined; }
+}
+export const estimateFare = (location: string, pickupZone: string, destZone: string, category: string | null, type: string) =>
+  rpc<{ amount: number | null; is_custom: boolean }>('estimate_fare', {
+    p_location: location, p_pickup_zone: pickupZone, p_dest_zone: destZone, p_category: category || null, p_type: type,
+  });
+export const createPublicBooking = (payload: Record<string, unknown>) => rpc<PublicBookingResult>('create_public_booking', { p: payload });
+export const getTrackedBooking = (token: string) => rpc<TrackedBooking | null>('get_booking_by_token', { p_token: token });
+export const cancelTrackedBooking = (token: string, reason: string) => rpc('cancel_booking_by_token', { p_token: token, p_reason: reason });
+
+// Recently made bookings on this device (so customers can find them again without an account).
+const RECENT = 'isd.recent.v1';
+export interface RecentBooking { reference: string; token: string; at: string; location: string }
+export function recentBookings(): RecentBooking[] {
+  try { return JSON.parse(localStorage.getItem(RECENT) || '[]'); } catch { return []; }
+}
+export function rememberBooking(b: RecentBooking) {
+  try {
+    const list = [b, ...recentBookings().filter((x) => x.token !== b.token)].slice(0, 5);
+    localStorage.setItem(RECENT, JSON.stringify(list));
+  } catch { /* ignore */ }
+}
+
+export function siteUrl(): string {
+  return (import.meta.env.VITE_PUBLIC_SITE_URL as string | undefined) || window.location.origin;
+}
