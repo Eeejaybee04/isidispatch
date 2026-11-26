@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Car, Check, MapPin, Navigation, Phone, UserPlus, X } from 'lucide-react';
-import { Alert, AvailabilityBadge, Button, Modal, Spinner, StatusBadge, Textarea, cx } from '@/components/ui';
+import { Alert, AvailabilityBadge, Button, Modal, Spinner, StatusBadge, Textarea, cx, QueryError } from '@/components/ui';
 import { PaymentForm } from '@/components/booking/PaymentForm';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/hooks/useAuth';
@@ -69,6 +69,7 @@ export default function DriverHome() {
   }, [data.data?.jobs]);
 
   if (!driver) return <Alert tone="amber">Your login is not linked to a driver record. Contact dispatch.</Alert>;
+  if (data.error && !data.data) return <QueryError error={data.error} onRetry={data.reload} />;
   if (data.loading && !data.data) return <Spinner />;
   const d = data.data!;
   const job = d.jobs[0];

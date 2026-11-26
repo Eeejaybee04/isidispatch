@@ -1,0 +1,20 @@
+# Replit configuration for IsiDispatch
+modules = ["nodejs-20"]
+run = "npm run dev"
+
+[env]
+# Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in Replit Secrets (not here).
+
+[[ports]]
+localPort = 5173
+externalPort = 80
+
+[deployment]
+deploymentTarget = "static"
+build = ["sh", "-c", "npm ci && npm run build"]
+publicDir = "dist"
+
+# Single-page app: every route serves index.html
+[[deployment.rewrites]]
+from = "/*"
+to = "/index.html"

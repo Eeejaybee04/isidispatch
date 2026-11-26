@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { CalendarClock, Car, Plus, Zap } from 'lucide-react';
-import { AvailabilityBadge, Badge, Button, Card, PageHeader, Spinner, StatusBadge, cx } from '@/components/ui';
+import { AvailabilityBadge, Badge, Button, Card, PageHeader, Spinner, StatusBadge, cx, QueryError } from '@/components/ui';
 import { BookingDrawer } from '@/components/booking/BookingDrawer';
 import { NewBookingModal } from '@/components/booking/NewBookingModal';
 import { useLocationFilter } from '@/components/layout/AdminLayout';
@@ -48,6 +48,7 @@ export default function Dispatch() {
     <div>
       <PageHeader title="Live Dispatch" subtitle="Updates automatically as bookings and drivers change"
         actions={<Button icon={<Plus className="h-4 w-4" />} onClick={() => setNewOpen(true)}>Phone booking</Button>} />
+      <QueryError error={bookings.error} onRetry={bookings.reload} /><QueryError error={drivers.error} onRetry={drivers.reload} />
       {bookings.loading && !bookings.data ? <Spinner /> : (
         <div className="grid gap-4 xl:grid-cols-3">
           <Card title={<>Dispatch queue <Badge tone="amber" className="ml-1">{queue.length}</Badge></>}>

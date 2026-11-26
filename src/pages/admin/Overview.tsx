@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertCircle, Ban, CarFront, CheckCircle2, CircleDollarSign, ClipboardList, Clock, Radio, Wallet } from 'lucide-react';
-import { Card, PageHeader, StatCard, StatusBadge, Spinner, Badge } from '@/components/ui';
+import { Card, PageHeader, StatCard, StatusBadge, Spinner, Badge, QueryError } from '@/components/ui';
 import { BookingDrawer } from '@/components/booking/BookingDrawer';
 import { useLocationFilter } from '@/components/layout/AdminLayout';
 import { useQuery } from '@/hooks/useQuery';
@@ -26,6 +26,7 @@ export default function Overview() {
     <div>
       <PageHeader title="Overview" subtitle={`${locationId ? locationName(locationId) : 'All locations'} · today, PNG time`}
         actions={<Link to="/admin/dispatch" className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-800 px-4 text-sm font-semibold text-white"><Radio className="h-4 w-4" /> Live dispatch</Link>} />
+      <QueryError error={summary.error} onRetry={summary.reload} /><QueryError error={queue.error} onRetry={queue.reload} />
       {!s ? <Spinner /> : (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <StatCard label="Today's bookings" value={s.todays_bookings} icon={<ClipboardList className="h-4 w-4" />} />

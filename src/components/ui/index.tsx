@@ -33,35 +33,41 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   );
 });
 
-const fieldBase = 'block w-full rounded-lg border-0 bg-white px-3 text-ink shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-brand-600 disabled:bg-gray-50 disabled:text-gray-500';
+const fieldBase = 'block rounded-lg border-0 bg-white px-3 text-ink shadow-sm ring-1 ring-inset ring-gray-300 placeholder:text-gray-400 focus:ring-2 focus:ring-inset focus:ring-brand-600 disabled:bg-gray-50 disabled:text-gray-500';
+
+/** Full width unless the caller sets its own width (w-40, w-64, …). */
+const width = (className?: string) => (/(^|\s)(sm:|md:|lg:)?w-/.test(className ?? '') ? '' : 'w-full');
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { big?: boolean }>(
   function Input({ className, big, ...rest }, ref) {
-    return <input ref={ref} className={cx(fieldBase, big ? 'h-12 text-base' : 'h-10 text-sm', className)} {...rest} />;
+    return <input ref={ref} className={cx(fieldBase, width(className), big ? 'h-12 text-base' : 'h-10 text-sm', className)} {...rest} />;
   });
 
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement> & { big?: boolean }>(
   function Select({ className, big, children, ...rest }, ref) {
-    return <select ref={ref} className={cx(fieldBase, 'pr-8', big ? 'h-12 text-base' : 'h-10 text-sm', className)} {...rest}>{children}</select>;
+    return <select ref={ref} className={cx(fieldBase, width(className), 'pr-8', big ? 'h-12 text-base' : 'h-10 text-sm', className)} {...rest}>{children}</select>;
   });
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(
   function Textarea({ className, ...rest }, ref) {
-    return <textarea ref={ref} className={cx(fieldBase, 'py-2 text-sm', className)} rows={3} {...rest} />;
+    return <textarea ref={ref} className={cx(fieldBase, 'w-full', 'py-2 text-sm', className)} rows={3} {...rest} />;
   });
 
 export function Field({ label, hint, error, required, children, className }: {
   label: string; hint?: ReactNode; error?: string | null; required?: boolean; children: ReactNode; className?: string;
 }) {
+  // Hint / error sit outside <label> so they don't pollute the accessible name.
   return (
-    <label className={cx('block', className)}>
-      <span className="mb-1 block text-sm font-medium text-ink">
-        {label}{required && <span className="text-red-600"> *</span>}
-      </span>
-      {children}
+    <div className={className}>
+      <label className="block">
+        {label && <span className="mb-1 block text-sm font-medium text-ink">
+          {label}{required && <span className="text-red-600" aria-hidden="true"> *</span>}
+        </span>}
+        {children}
+      </label>
       {hint && !error && <span className="mt-1 block text-xs text-gray-500">{hint}</span>}
-      {error && <span className="mt-1 block text-xs text-red-600">{error}</span>}
-    </label>
+      {error && <span className="mt-1 block text-xs text-red-600" role="alert">{error}</span>}
+    </div>
   );
 }
 
@@ -223,3 +229,14 @@ export function Table({ head, children, empty }: { head: ReactNode[]; children: 
 }
 export const Td = ({ children, className }: { children?: ReactNode; className?: string }) =>
   <td className={cx('whitespace-nowrap px-3 py-2 align-top text-ink', className)}>{children}</td>;
+
+/** Shown when a data load fails, so an outage is never mistaken for "no bookings". */
+export function QueryError({ error, onRetry, className }: { error: string | null | undefined; onRetry?: () => void; className?: string }) {
+  if (!error) return null;
+  return (
+    <Alert className={cx('mb-4', className)}>
+      Could not load data: {error}
+      {onRetry && <button onClick={onRetry} className="ml-2 font-semibold underline">Retry</button>}
+    </Alert>
+  );
+}

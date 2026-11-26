@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Download, KanbanSquare, List, Plus, Search } from 'lucide-react';
-import { Badge, Button, Card, EmptyState, Input, PageHeader, PaymentBadge, Segmented, Select, Spinner, StatusBadge, Table, Td } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, Input, PageHeader, PaymentBadge, Segmented, Select, Spinner, StatusBadge, Table, Td, QueryError } from '@/components/ui';
 import { BookingDrawer } from '@/components/booking/BookingDrawer';
 import { NewBookingModal } from '@/components/booking/NewBookingModal';
 import { useLocationFilter } from '@/components/layout/AdminLayout';
@@ -77,6 +77,7 @@ export default function Bookings() {
           <Button variant="secondary" icon={<Download className="h-4 w-4" />} onClick={exportCsv} disabled={!rows.length}>CSV</Button>
           <Button icon={<Plus className="h-4 w-4" />} onClick={() => setNewOpen(true)}>New booking</Button>
         </>} />
+      <QueryError error={q.error} onRetry={q.reload} />
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="relative">
@@ -119,7 +120,7 @@ export default function Bookings() {
         <div className="flex gap-3 overflow-x-auto pb-4">
           {grouped.map((col) => (
             <div key={col.title} className="w-72 shrink-0 rounded-xl bg-gray-100 p-2">
-              <p className="flex items-center justify-between px-2 py-1 text-xs font-semibold uppercase tracking-wide text-gray-600">{col.title}<Badge>{col.items.length}</Badge></p>
+              <p className="flex items-center justify-between px-2 py-1 text-xs font-semibold uppercase tracking-wide text-gray-600"><span>{col.title}</span><Badge>{col.items.length}</Badge></p>
               <div className="mt-1 space-y-2">
                 {col.items.map((b) => (
                   <button key={b.id} onClick={() => setOpen(b.id)} className="block w-full rounded-lg bg-white p-3 text-left shadow-sm ring-1 ring-gray-200 hover:ring-brand-600">

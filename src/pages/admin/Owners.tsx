@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
-import { Badge, Button, Card, EmptyState, PageHeader, Spinner, Table, Td } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, PageHeader, Spinner, Table, Td, QueryError } from '@/components/ui';
 import { FormModal } from '@/components/FormModal';
 import { useToast } from '@/components/ui/toast';
 import { useQuery } from '@/hooks/useQuery';
@@ -20,6 +20,7 @@ export default function Owners() {
     <div>
       <PageHeader title="Vehicle Owners" subtitle="Private owners whose vehicles IsiFleets manages. Owner portal & settlement statements are a future module."
         actions={<Button icon={<Plus className="h-4 w-4" />} onClick={() => setEdit('new')}>Add owner</Button>} />
+      <QueryError error={q.error} onRetry={q.reload} />
       <Card>
         {q.loading && !q.data ? <Spinner /> : (
           <Table head={['Owner', 'Phone', 'Email', 'Vehicles', 'Bank', '']} empty={!(q.data ?? []).length && <EmptyState title="No vehicle owners yet" />}>

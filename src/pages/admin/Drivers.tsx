@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeftRight, Car, KeyRound, Pencil, Plus } from 'lucide-react';
-import { AvailabilityBadge, Badge, Button, Card, EmptyState, PageHeader, Spinner, Table, Td } from '@/components/ui';
+import { AvailabilityBadge, Badge, Button, Card, EmptyState, PageHeader, Spinner, Table, Td, QueryError } from '@/components/ui';
 import { FormModal } from '@/components/FormModal';
 import { useLocationFilter } from '@/components/layout/AdminLayout';
 import { useToast } from '@/components/ui/toast';
@@ -34,6 +34,7 @@ export default function Drivers() {
     <div>
       <PageHeader title="Drivers" subtitle="Managed drivers by operating location"
         actions={isSuperAdmin && <Button icon={<Plus className="h-4 w-4" />} onClick={() => setDialog({ kind: 'edit', d: null })}>Register driver</Button>} />
+      <QueryError error={q.error} onRetry={q.reload} />
       <Card>
         {q.loading && !q.data ? <Spinner /> : (
           <Table head={['Driver', 'Location', 'Phone', 'Vehicle', 'Availability', 'Licence', 'Login', '']}

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Check, Download, Plus, X } from 'lucide-react';
-import { Alert, Badge, Button, Card, EmptyState, Field, Modal, PageHeader, Segmented, Spinner, Table, Td, Textarea } from '@/components/ui';
+import { Alert, Badge, Button, Card, EmptyState, Field, Modal, PageHeader, Segmented, Spinner, Table, Td, Textarea, QueryError } from '@/components/ui';
 import { FormModal } from '@/components/FormModal';
 import { BookingDrawer } from '@/components/booking/BookingDrawer';
 import { useLocationFilter } from '@/components/layout/AdminLayout';
@@ -55,6 +55,7 @@ export default function Payments() {
           { value: 'cash', label: 'Driver cash' }, { value: 'all', label: 'All payments' },
           ...(isSuperAdmin ? [{ value: 'expenses' as Tab, label: 'Expenses' }] : []),
         ]} />} />
+      <QueryError error={q.error} onRetry={q.reload} />
 
       {tab === 'expenses' ? <Expenses /> : (
         <Card actions={tab === 'all' && <Button size="sm" variant="secondary" icon={<Download className="h-4 w-4" />} onClick={() => downloadCsv('payments.csv', rows.map((p) => ({

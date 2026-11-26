@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Download, Pencil, Search } from 'lucide-react';
-import { Button, Card, EmptyState, Input, PageHeader, Spinner, StatusBadge, Table, Td, Badge } from '@/components/ui';
+import { Button, Card, EmptyState, Input, PageHeader, Spinner, StatusBadge, Table, Td, Badge, QueryError } from '@/components/ui';
 import { FormModal } from '@/components/FormModal';
 import { BookingDrawer } from '@/components/booking/BookingDrawer';
 import { useLocationFilter } from '@/components/layout/AdminLayout';
@@ -40,6 +40,7 @@ export default function Customers() {
         actions={<Button variant="secondary" icon={<Download className="h-4 w-4" />} onClick={() => downloadCsv('customers.csv', (q.data ?? []).map((c) => ({
           name: c.full_name, phone: c.phone, preferred_location: locationName(c.preferred_location_id), total_bookings: c.total_bookings,
           completed: c.completed_bookings, outstanding: c.outstanding_amount, corporate: c.is_corporate, notes: c.notes, since: pngDate(c.created_at) })))}>CSV</Button>} />
+      <QueryError error={q.error} onRetry={q.reload} />
       <div className="relative mb-4 max-w-sm">
         <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
         <Input className="pl-9" placeholder="Search by phone number or name" value={search} onChange={(e) => setSearch(e.target.value)} />

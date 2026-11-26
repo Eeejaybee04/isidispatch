@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Card, EmptyState, Input, PaymentBadge, Spinner, StatusBadge } from '@/components/ui';
+import { Card, EmptyState, Input, PaymentBadge, Spinner, StatusBadge, QueryError } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { useQuery } from '@/hooks/useQuery';
 import { must } from '@/lib/adminApi';
@@ -18,7 +18,7 @@ export default function DriverBookings() {
     .order('created_at', { ascending: false }))) as Booking[] : [], [driver?.id, day]);
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2"><h1 className="text-xl font-bold">My trips</h1>
+      <div className="flex items-center justify-between gap-2"><h1 className="text-xl font-bold">My trips</h1><QueryError error={q.error} onRetry={q.reload} />
         <Input type="date" className="w-44" value={day} max={pngToday()} onChange={(e) => setDay(e.target.value)} aria-label="Day" /></div>
       {q.loading ? <Spinner /> : !(q.data ?? []).length ? <Card><EmptyState title="No trips on this day" /></Card> : (
         <ul className="space-y-2">

@@ -53,13 +53,19 @@ export default function Book() {
   // Persist draft so nothing is lost if the connection drops or the page reloads.
   useEffect(() => { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(d)); } catch { /* ignore */ } }, [d]);
 
-  // Preselect location from ?location=WWK
+  // Preselect location from ?location=WWK. The link the customer tapped wins over
+  // the location remembered from their previous booking.
+  const appliedParam = useRef(false);
   useEffect(() => {
+    if (!options?.locations) return;
     const code = params.get('location');
-    if (code && options?.locations && !d.location_id) {
-      const l = options.locations.find((x) => x.code === code.toUpperCase());
-      if (l) setD((p) => ({ ...p, location_id: l.id }));
-    } else if (options?.locations?.length === 1 && !d.location_id) {
+    const fromUrl = code ? options.locations.find((x) => x.code === code.toUpperCase()) : undefined;
+    if (fromUrl && !appliedParam.current) {
+      appliedParam.current = true;
+      if (fromUrl.id !== d.location_id) setD((p) => ({ ...p, location_id: fromUrl.id, pickup_zone_id: '', destination_zone_id: '' }));
+    } else if (d.location_id && !options.locations.some((l) => l.id === d.location_id)) {
+      setD((p) => ({ ...p, location_id: '' })); // remembered location was deactivated
+    } else if (options.locations.length === 1 && !d.location_id) {
       setD((p) => ({ ...p, location_id: options.locations[0].id }));
     }
   }, [options, params, d.location_id]);
@@ -77,7 +83,12 @@ export default function Book() {
     return () => { cancelled = true; };
   }, [d.location_id, d.pickup_zone_id, d.destination_zone_id, d.vehicle_category, d.booking_type]);
 
-  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((p) => ({ ...p, [k]: v }));
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
+    setD((p) => ({ ...p, [k]: v }));
+    // clear the field's error as soon as the customer edits it
+    const errKey = k === 'date' ? 'time' : (k as string);
+    if (errors[errKey]) setErrors((e) => { const n = { ...e }; delete n[errKey]; return n; });
+  };
 
   function validate(): boolean {
     const e: Record<string, string> = {};
@@ -156,7 +167,7 @@ export default function Book() {
           <legend className="mb-2 text-sm font-medium">Where are you? <span className="text-red-600">*</span></legend>
           <div className="grid grid-cols-2 gap-3">
             {(options?.locations ?? []).map((l) => (
-              <button type="button" key={l.id} onClick={() => setD((p) => ({ ...p, location_id: l.id, pickup_zone_id: '', destination_zone_id: '' }))}
+              <button type="button" key={l.id} onClick={() => { setD((p) => ({ ...p, location_id: l.id, pickup_zone_id: '', destination_zone_id: '' })); setErrors((e) => { const n = { ...e }; delete n.location_id; return n; }); }}
                 className={cx('rounded-xl p-4 text-left ring-2 transition', d.location_id === l.id ? 'bg-brand-50 ring-brand-600' : 'bg-white ring-gray-200 hover:ring-gray-300')}
                 aria-pressed={d.location_id === l.id}>
                 <MapPin className={cx('h-5 w-5', d.location_id === l.id ? 'text-brand-600' : 'text-gray-400')} />
@@ -259,13 +270,15 @@ export default function Book() {
         </Field>
 
         <div className="rounded-xl bg-brand-50 p-4 ring-1 ring-brand-100">
-          <div className="flex items-center gap-2 text-sm text-brand-900">
-            <Car className="h-4 w-4" />
+          <div className="flex items-start gap-2 text-sm text-brand-900">
+            <Car className="mt-0.5 h-4 w-4 shrink-0" />
+            <p>
             {estimate?.amount != null
               ? <>Estimated fare: <strong>{kina(estimate.amount)}</strong> — dispatch confirms the final fare.</>
               : estimate?.is_custom || (d.pickup_zone_id && d.destination_zone_id)
                 ? <>This trip needs a custom quote. Dispatch will confirm the fare before your ride.</>
                 : <>Dispatch will confirm your fare and driver after you book.</>}
+            </p>
           </div>
         </div>
 

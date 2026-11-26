@@ -1,0 +1,188 @@
+// TEST-ONLY stand-in for the Supabase REST API (PostgREST subset) so the UI can be
+// exercised end-to-end against a local PostgreSQL database with the real
+// migrations, functions and RLS. NEVER deploy this: it trusts unsigned tokens.
+//
+//   DATABASE_URL=postgres:///isidispatch_test node e2e/mock-postgrest.mjs
+//
+// Supported: GET/POST/PATCH/DELETE /rest/v1/<table>, POST /rest/v1/rpc/<fn>,
+// eq/neq/gt/gte/lt/lte/like/ilike/is/in/not.in filters, order, limit, single().
+// Resource embedding (e.g. select=*,drivers(full_name)) is resolved for to-one
+// foreign keys and for to-many reverse foreign keys, one level deep.
+import http from 'node:http';
+import pg from 'pg';
+
+const PORT = Number(process.env.PORT || 3999);
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL || 'postgres:///isidispatch_test' });
+const ident = (s) => {
+  if (!/^[a-z_][a-z0-9_]*$/.test(s)) throw Object.assign(new Error(`bad identifier ${s}`), { status: 400 });
+  return `"${s}"`;
+};
+
+function claimsFrom(req) {
+  const tok = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  try { return JSON.parse(Buffer.from(tok.split('.')[1], 'base64url').toString()); } catch { return { role: 'anon' }; }
+}
+
+async function withRole(req, fn) {
+  const claims = claimsFrom(req);
+  const role = ['anon', 'authenticated'].includes(claims.role) ? claims.role : 'anon';
+  const client = await pool.connect();
+  try {
+    await client.query('begin');
+    await client.query(`select set_config('role', $1, true), set_config('request.jwt.claims', $2, true), set_config('request.headers', $3, true)`,
+      [role, JSON.stringify(claims), JSON.stringify({ 'x-forwarded-for': req.socket.remoteAddress })]);
+    const out = await fn(client);
+    await client.query('commit');
+    return out;
+  } catch (e) { await client.query('rollback').catch(() => {}); throw e; }
+  finally { client.release(); }
+}
+
+// ---- filters --------------------------------------------------------------
+const OPS = { eq: '=', neq: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=', like: 'like', ilike: 'ilike' };
+function parseList(v) { return v.replace(/^\(|\)$/g, '').split(',').map((s) => s.replace(/^"|"$/g, '')); }
+function buildWhere(params, values, alias = '') {
+  const parts = [];
+  const pre = alias ? `${alias}.` : '';
+  for (const [key, raw] of params) {
+    if (['select', 'order', 'limit', 'offset', 'on_conflict', 'columns'].includes(key)) continue;
+    let v = raw; let neg = false;
+    if (v.startsWith('not.')) { neg = true; v = v.slice(4); }
+    const dot = v.indexOf('.'); const op = v.slice(0, dot); const arg = v.slice(dot + 1);
+    const col = `${pre}${ident(key)}`;
+    let sql;
+    if (op === 'in') { values.push(parseList(arg)); sql = `${col}::text = any($${values.length}::text[])`; }
+    else if (op === 'is') { sql = `${col} is ${arg === 'null' ? 'null' : arg === 'true' ? 'true' : 'false'}`; }
+    else if (OPS[op]) { values.push(op.includes('like') ? arg.replace(/\*/g, '%') : arg); sql = `${col}::text ${OPS[op]} $${values.length}`;
+      if (['gt', 'gte', 'lt', 'lte'].includes(op)) sql = `${col} ${OPS[op]} $${values.length}`; }
+    else throw Object.assign(new Error(`unsupported filter ${op}`), { status: 400 });
+    parts.push(neg ? `not (${sql})` : sql);
+  }
+  return parts.length ? `where ${parts.join(' and ')}` : '';
+}
+function buildOrder(order, alias) {
+  if (!order) return '';
+  return 'order by ' + order.split(',').map((o) => {
+    const [c, dir, nulls] = o.split('.');
+    return `${alias}.${ident(c)} ${dir === 'desc' ? 'desc' : 'asc'}${nulls === 'nullsfirst' ? ' nulls first' : nulls === 'nullslast' ? ' nulls last' : ''}`;
+  }).join(', ');
+}
+
+// ---- embedding --------------------------------------------------------------
+function splitTop(s) { const out = []; let depth = 0, cur = ''; for (const ch of s) { if (ch === '(') depth++; if (ch === ')') depth--; if (ch === ',' && depth === 0) { out.push(cur); cur = ''; } else cur += ch; } if (cur) out.push(cur); return out; }
+let fkCache;
+async function fks(client) {
+  if (fkCache) return fkCache;
+  const { rows } = await client.query(`
+    select src.relname as src, a.attname as col, dst.relname as dst
+    from pg_constraint c
+    join pg_class src on src.oid = c.conrelid join pg_class dst on dst.oid = c.confrelid
+    join pg_namespace n on n.oid = src.relnamespace
+    join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+    where c.contype = 'f' and n.nspname = 'public'`);
+  // views used by the app expose the same FK columns as their base tables
+  const extra = [['driver_board', 'location_id', 'locations'], ['customer_stats', 'preferred_location_id', 'locations']];
+  fkCache = [...rows, ...extra.map(([src, col, dst]) => ({ src, col, dst }))];
+  return fkCache;
+}
+async function selectList(client, table, select, alias) {
+  const fields = splitTop(select || '*');
+  const cols = []; const embeds = [];
+  for (const f of fields) {
+    const m = f.match(/^([a-z_]+)\((.*)\)$/);
+    if (m) embeds.push({ name: m[1], inner: m[2] }); else cols.push(f === '*' ? `${alias}.*` : `${alias}.${ident(f)}`);
+  }
+  const rels = await fks(client);
+  for (const e of embeds) {
+    const sub = `e_${e.name}`;
+    const inner = await selectList(client, e.name, e.inner, sub);
+    const toOne = rels.find((r) => r.src === table && r.dst === e.name);
+    const toMany = rels.find((r) => r.src === e.name && r.dst === table);
+    if (toOne) cols.push(`(select row_to_json(x) from (select ${inner} from public.${ident(e.name)} ${sub} where ${sub}.id = ${alias}.${ident(toOne.col)}) x) as ${ident(e.name)}`);
+    else if (toMany) cols.push(`(select coalesce(json_agg(row_to_json(x)), '[]') from (select ${inner} from public.${ident(e.name)} ${sub} where ${sub}.${ident(toMany.col)} = ${alias}.id) x) as ${ident(e.name)}`);
+    else throw Object.assign(new Error(`no relationship ${table} -> ${e.name}`), { status: 400 });
+  }
+  return cols.join(', ');
+}
+
+// ---- handlers ----------------------------------------------------------------
+async function handleTable(req, client, table, params, body) {
+  const values = [];
+  const where = buildWhere(params, values, 't');
+  const ret = params.get('select') ? await selectList(client, table, params.get('select'), 't') : 't.*';
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    const lim = params.get('limit') ? `limit ${Number(params.get('limit'))}` : '';
+    const off = params.get('offset') ? `offset ${Number(params.get('offset'))}` : '';
+    const sql = `select coalesce(json_agg(row_to_json(r)), '[]') as j from (select ${ret} from public.${ident(table)} t ${where} ${buildOrder(params.get('order'), 't')} ${lim} ${off}) r`;
+    return (await client.query(sql, values)).rows[0].j;
+  }
+  const rows = Array.isArray(body) ? body : [body];
+  if (req.method === 'POST') {
+    const out = [];
+    for (const r of rows) {
+      const cols = Object.keys(r).map(ident);
+      values.length = 0; values.push(JSON.stringify(r));
+      const { rows: res } = await client.query(`with ins as (insert into public.${ident(table)} (${cols}) select ${cols} from json_populate_record(null::public.${ident(table)}, $1::json) returning *) select row_to_json(ins) j from ins`, values);
+      out.push(res[0]?.j);
+    }
+    return out;
+  }
+  if (req.method === 'PATCH') {
+    const cols = Object.keys(body).map(ident);
+    values.push(JSON.stringify(body));
+    const sql = `with u as (update public.${ident(table)} t set (${cols}) = (select ${cols} from json_populate_record(null::public.${ident(table)}, $${values.length}::json)) ${where} returning t.*) select coalesce(json_agg(row_to_json(u)), '[]') j from u`;
+    return (await client.query(sql, values)).rows[0].j;
+  }
+  if (req.method === 'DELETE') {
+    const sql = `with d as (delete from public.${ident(table)} t ${where} returning t.*) select coalesce(json_agg(row_to_json(d)), '[]') j from d`;
+    return (await client.query(sql, values)).rows[0].j;
+  }
+  throw Object.assign(new Error('method not allowed'), { status: 405 });
+}
+
+async function handleRpc(client, fn, args) {
+  const { rows: meta } = await client.query(`
+    select p.proretset, t.typtype, t.typname from pg_proc p join pg_type t on t.oid = p.prorettype
+    join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1 limit 1`, [fn]);
+  if (!meta.length) throw Object.assign(new Error(`function ${fn} not found`), { status: 404 });
+  const values = []; const named = [];
+  for (const [k, v] of Object.entries(args || {})) {
+    values.push(v === null ? null : Array.isArray(v) ? `{${v.join(',')}}` : typeof v === 'object' ? JSON.stringify(v) : String(v));
+    named.push(`${ident(k)} => $${values.length}`);
+  }
+  const call = `public.${ident(fn)}(${named.join(', ')})`;
+  const { proretset, typtype } = meta[0];
+  if (proretset || typtype === 'c') {
+    const { rows } = await client.query(`select coalesce(json_agg(row_to_json(r)), '[]') j from ${call} r`, values);
+    return proretset ? rows[0].j : rows[0].j[0] ?? null;
+  }
+  const { rows } = await client.query(`select to_json(${call}) j`, values);
+  return rows[0].j;
+}
+
+const server = http.createServer(async (req, res) => {
+  const cors = { 'Access-Control-Allow-Origin': req.headers.origin || '*', 'Access-Control-Allow-Headers': '*',
+    'Access-Control-Allow-Methods': 'GET,POST,PATCH,DELETE,OPTIONS', 'Access-Control-Expose-Headers': 'content-range' };
+  if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
+  const url = new URL(req.url, 'http://x');
+  let body = '';
+  for await (const chunk of req) body += chunk;
+  try {
+    const m = url.pathname.match(/^\/rest\/v1\/(rpc\/)?([a-z_]+)$/);
+    if (!m) { res.writeHead(404, cors); return res.end('{}'); }
+    const parsed = body ? JSON.parse(body) : {};
+    let out = await withRole(req, (c) => m[1] ? handleRpc(c, m[2], parsed) : handleTable(req, c, m[2], url.searchParams, parsed));
+    const wantsObject = (req.headers.accept || '').includes('vnd.pgrst.object');
+    if (wantsObject && Array.isArray(out)) {
+      if (out.length !== 1) { res.writeHead(406, { ...cors, 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ message: 'JSON object requested, multiple (or no) rows returned', code: 'PGRST116' })); }
+      out = out[0];
+    }
+    res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(out));
+  } catch (e) {
+    const status = e.status || (e.code === '42501' ? 403 : 400);
+    res.writeHead(status, { ...cors, 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ message: e.message, code: e.code, details: e.detail ?? null, hint: e.hint ?? null }));
+  }
+});
+server.listen(PORT, '127.0.0.1', () => console.log(`mock PostgREST on http://127.0.0.1:${PORT}`));

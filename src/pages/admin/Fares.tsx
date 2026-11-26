@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
-import { Alert, Badge, Button, Card, EmptyState, PageHeader, Spinner, Table, Td } from '@/components/ui';
+import { Alert, Badge, Button, Card, EmptyState, PageHeader, Spinner, Table, Td, QueryError } from '@/components/ui';
 import { FormModal } from '@/components/FormModal';
 import { useLocationFilter } from '@/components/layout/AdminLayout';
 import { useToast } from '@/components/ui/toast';
@@ -33,6 +33,7 @@ export default function Fares() {
     <div>
       <PageHeader title="Fare Management" subtitle="Location-specific fares. No fares are hardcoded — dispatchers confirm every fare before assignment."
         actions={isSuperAdmin && <Button icon={<Plus className="h-4 w-4" />} onClick={() => open('new')}>Add fare rule</Button>} />
+      <QueryError error={q.error} onRetry={q.reload} />
       {!isSuperAdmin && <Alert tone="blue" className="mb-4">You can view fares for your locations. Only administrators can change fare rules.</Alert>}
       <Card>
         {q.loading && !q.data ? <Spinner /> : (

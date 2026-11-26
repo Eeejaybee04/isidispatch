@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Badge, Card, Input, Spinner } from '@/components/ui';
+import { Badge, Card, Input, Spinner, QueryError } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { useQuery } from '@/hooks/useQuery';
 import { must } from '@/lib/adminApi';
@@ -26,7 +26,7 @@ export default function DriverSales() {
   const s = q.data?.summary;
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-bold">My sales</h1>
+      <h1 className="text-xl font-bold">My sales</h1><QueryError error={q.error} onRetry={q.reload} />
       <div className="flex items-center gap-2">
         <Input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
         <span className="text-gray-400">–</span>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Clock, MapPin, Pencil, Plus } from 'lucide-react';
-import { Alert, Badge, Button, Card, Field, Input, Modal, PageHeader, Spinner } from '@/components/ui';
+import { Alert, Badge, Button, Card, Field, Input, Modal, PageHeader, Spinner, QueryError } from '@/components/ui';
 import { FormModal } from '@/components/FormModal';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/hooks/useAuth';
@@ -30,6 +30,7 @@ export default function Locations() {
     <div>
       <PageHeader title="Operating Locations" subtitle="Add new branches (Lae, Madang, Mount Hagen, Kokopo…) without code changes."
         actions={<Button icon={<Plus className="h-4 w-4" />} onClick={() => setEdit('new')}>Add location</Button>} />
+      <QueryError error={q.error} onRetry={q.reload} />
       {q.loading && !q.data ? <Spinner /> : (
         <div className="grid gap-4 lg:grid-cols-2">
           {q.data!.locations.map((l) => {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pencil, UserPlus } from 'lucide-react';
-import { Alert, Badge, Button, Card, PageHeader, Spinner, Table, Td } from '@/components/ui';
+import { Alert, Badge, Button, Card, PageHeader, Spinner, Table, Td, QueryError } from '@/components/ui';
 import { FormModal } from '@/components/FormModal';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/hooks/useAuth';
@@ -27,6 +27,7 @@ export default function SettingsPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Settings" subtitle="System configuration, staff accounts and audit trail" />
+      <QueryError error={staff.error} onRetry={staff.reload} /><QueryError error={settings.error} onRetry={settings.reload} />
 
       <Card title="Staff accounts" actions={<Button size="sm" icon={<UserPlus className="h-4 w-4" />} onClick={() => setEditStaff('new')}>Add staff</Button>}>
         {staff.loading ? <Spinner /> : (

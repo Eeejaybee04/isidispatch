@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AlertTriangle, ArrowLeftRight, Pencil, Plus } from 'lucide-react';
-import { Button, Card, EmptyState, PageHeader, Spinner, Table, Td, VehicleStatusBadge } from '@/components/ui';
+import { Button, Card, EmptyState, PageHeader, Spinner, Table, Td, VehicleStatusBadge, QueryError } from '@/components/ui';
 import { FormModal } from '@/components/FormModal';
 import { useLocationFilter } from '@/components/layout/AdminLayout';
 import { useToast } from '@/components/ui/toast';
@@ -36,6 +36,7 @@ export default function Vehicles() {
     <div>
       <PageHeader title="Vehicles" subtitle="Managed vehicles. Only available, registered and insured vehicles can be dispatched."
         actions={isSuperAdmin && <Button icon={<Plus className="h-4 w-4" />} onClick={() => setEdit('new')}>Add vehicle</Button>} />
+      <QueryError error={q.error} onRetry={q.reload} />
       <Card>
         {q.loading && !q.data ? <Spinner /> : (
           <Table head={['Registration', 'Vehicle', 'Category', 'Location', ...(isSuperAdmin ? ['Owner', 'Mgmt fee'] : []), 'Driver', 'Status', 'Rego expiry', 'Insurance', '']}
