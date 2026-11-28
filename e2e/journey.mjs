@@ -168,7 +168,7 @@ try {
     await j.getByLabel('Transaction reference').fill('BSP-E2E-001');
     await shot(j, '09-driver-payment');
     await j.getByRole('button', { name: 'Record payment' }).click();
-    await j.getByText('Awaiting admin').waitFor();
+    await j.getByText('Awaiting admin', { exact: true }).waitFor();
     await shot(j, '10-driver-home-after');
   });
 
