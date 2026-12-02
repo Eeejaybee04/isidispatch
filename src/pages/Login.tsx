@@ -16,6 +16,12 @@ export function loginEmail(identifier: string): string {
   return phone ? `${phone}@${DRIVER_EMAIL_DOMAIN}` : id;
 }
 
+/** Only allow same-site paths after login (blocks //evil.com, /\\evil.com, https://…). */
+export function safeNext(next: string | null): string | null {
+  if (!next || !next.startsWith('/') || next.startsWith('//') || next.includes('\\') || /[\u0000-\u001f]/.test(next)) return null;
+  return next;
+}
+
 export default function Login() {
   const { session, role, loading } = useAuth();
   const navigate = useNavigate();
@@ -26,7 +32,7 @@ export default function Login() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!loading && session && role) navigate(params.get('next') || homeFor(role), { replace: true });
+    if (!loading && session && role) navigate(safeNext(params.get('next')) ?? homeFor(role), { replace: true });
   }, [loading, session, role, navigate, params]);
 
   async function submit(e: FormEvent) {

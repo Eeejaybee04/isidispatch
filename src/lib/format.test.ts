@@ -33,3 +33,14 @@ describe('csv', () => {
     expect(csv).toBe('a,b,c,d\r\n"x,y","say ""hi""",\'=1+1,5');
   });
 });
+
+import { safeNext } from '../pages/Login';
+describe('login redirect safety', () => {
+  it('allows internal paths only', () => {
+    expect(safeNext('/admin/bookings')).toBe('/admin/bookings');
+    expect(safeNext('//evil.com')).toBeNull();
+    expect(safeNext('/\\evil.com')).toBeNull();
+    expect(safeNext('https://evil.com')).toBeNull();
+    expect(safeNext(null)).toBeNull();
+  });
+});
