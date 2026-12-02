@@ -37,10 +37,16 @@ export default function Login() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (!identifier.includes('@') && !normalizePhone(identifier)) {
+      setError('Enter your email address — or, if you are a driver, your mobile number (e.g. 7100 0003). Names cannot be used to sign in.');
+      return;
+    }
     setBusy(true); setError(null);
     const { error } = await supabase.auth.signInWithPassword({ email: loginEmail(identifier), password });
     setBusy(false);
-    if (error) setError(error.message === 'Invalid login credentials' ? 'Incorrect phone/email or password' : errorMessage(error));
+    if (error) setError(error.message === 'Invalid login credentials'
+      ? 'Incorrect phone/email or password. Drivers: your administrator must first create your login (Drivers → Create login).'
+      : errorMessage(error));
   }
 
   return (
@@ -50,7 +56,7 @@ export default function Login() {
         <h1 className="mt-5 text-lg font-semibold">Staff &amp; driver login</h1>
         <p className="text-sm text-gray-500">IsiDispatch — central booking &amp; dispatch</p>
         <form onSubmit={submit} className="mt-5 space-y-4">
-          <Field label="Email or driver phone number">
+          <Field label="Email or driver phone number" hint="Drivers: use your mobile number, e.g. 7100 0003">
             <Input big autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} required />
           </Field>
           <Field label="Password">
