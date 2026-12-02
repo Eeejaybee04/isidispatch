@@ -158,3 +158,13 @@ select public.record_fuel_price(:'wwk', 'diesel', 7.0076, date '2027-01-08', 'ma
 select public.record_fuel_price(:'wwk', 'diesel', 7.01, date '2027-01-08', 'iccc') is not null as x \gset
 select test.ok((public.current_fuel_price(:'wwk', 'diesel', date '2027-01-09')).price_per_litre = 7.0076, 'automatic sync keeps a precise price within 1 toea');
 reset role;
+
+-- Accounts whose role arrives in app_metadata after insert still get access.
+reset role;
+insert into auth.users(email, raw_app_meta_data) values ('late-role@demo.test', '{"provider":"email"}');
+select test.ok((select role is null from public.profiles p join auth.users u on u.id = p.id where u.email = 'late-role@demo.test'), 'profile created without role at insert');
+update auth.users set raw_app_meta_data = raw_app_meta_data || '{"role":"driver"}' where email = 'late-role@demo.test';
+select test.ok((select role = 'driver' and is_active from public.profiles p join auth.users u on u.id = p.id where u.email = 'late-role@demo.test'), 'role applied when app_metadata is updated later');
+update public.profiles set role = 'dispatcher' where id = (select id from auth.users where email = 'late-role@demo.test');
+update auth.users set raw_app_meta_data = raw_app_meta_data || '{"role":"driver","x":1}' where email = 'late-role@demo.test';
+select test.ok((select role = 'dispatcher' from public.profiles p join auth.users u on u.id = p.id where u.email = 'late-role@demo.test'), 'later metadata never overrides an admin-set role');

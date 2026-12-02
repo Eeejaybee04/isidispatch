@@ -65,6 +65,12 @@ Deno.serve(async (req) => {
       if (error) return json({ error: error.message.includes('already') ? 'An account with this email/phone already exists' : error.message }, 400);
       const userId = created.user.id;
 
+      // Set the role explicitly: Supabase can attach app_metadata after the auth
+      // row is inserted, so the database trigger may not see the role in time.
+      const { error: pe } = await admin.from('profiles').upsert(
+        { id: userId, full_name: fullName, phone, role, is_active: true }, { onConflict: 'id' });
+      if (pe) throw pe;
+
       if (role === 'dispatcher' && Array.isArray(body.location_ids) && body.location_ids.length) {
         const { error: e } = await admin.from('user_locations').insert(
           (body.location_ids as string[]).map((location_id) => ({ user_id: userId, location_id })));
