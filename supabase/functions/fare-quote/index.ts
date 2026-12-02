@@ -10,7 +10,7 @@
 // estimated as straight line × road factor and the fare stays an estimate),
 // ALLOWED_ORIGIN. SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are automatic.
 import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
-import { estimatedLegs, isLatLng, legsFromMatrix, routeMatrixBody, type LatLng, type Legs } from '../_shared/geo.ts';
+import { estimatedLegs, isLatLng, legsFromMatrix, parseTripRoute, routeMatrixBody, TRIP_ROUTE_FIELDS, tripRouteBody, type LatLng, type Legs } from '../_shared/geo.ts';
 import { clientIp, cors, json } from '../_shared/http.ts';
 
 const CATEGORIES = ['sedan', 'suv', 'van', 'minibus', 'ute', 'other'];
@@ -40,19 +40,27 @@ Deno.serve(async (req) => {
   if (!ctx.enabled) return json({ error: 'Instant pricing is not available here yet. Dispatch will confirm your fare.' }, 409);
   const depot: LatLng | null = ctx.depot_lat != null ? { lat: Number(ctx.depot_lat), lng: Number(ctx.depot_lng) } : null;
 
-  let legs: Legs; let source: 'google' | 'estimate' = 'estimate';
+  let legs: Legs; let source: 'google' | 'estimate' = 'estimate'; let routePolyline: string | null = null;
   const key = Deno.env.get('GOOGLE_MAPS_SERVER_KEY');
   try {
     if (!key) throw new Error('no key');
-    const res = await fetch('https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key,
-                 'X-Goog-FieldMask': 'originIndex,destinationIndex,distanceMeters,duration,condition' },
-      body: JSON.stringify(routeMatrixBody(pickup, destination, depot)),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) throw new Error(`Google Routes ${res.status}: ${(await res.text()).slice(0, 200)}`);
-    legs = legsFromMatrix(await res.json(), Boolean(depot));
+    const google = (url: string, fields: string, body: unknown) => fetch(url, {
+      method: 'POST', signal: AbortSignal.timeout(8000), body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': fields },
+    }).then(async (res) => { if (!res.ok) throw new Error(`Google Routes ${res.status}: ${(await res.text()).slice(0, 200)}`); return res.json(); });
+
+    // The customer's trip: road distance, time and the route shape to draw on the map.
+    const [trip, matrix] = await Promise.all([
+      google('https://routes.googleapis.com/directions/v2:computeRoutes', TRIP_ROUTE_FIELDS, tripRouteBody(pickup, destination)),
+      // Depot legs (depot → pickup, destination → depot) only when a depot is configured.
+      depot ? google('https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix',
+        'originIndex,destinationIndex,distanceMeters,duration,condition', routeMatrixBody(pickup, destination, depot)) : Promise.resolve(null),
+    ]);
+    const route = parseTripRoute(trip);
+    const depotLegs = matrix ? legsFromMatrix(matrix, true) : null;
+    legs = { tripKm: route.km, tripMinutes: route.minutes,
+             pickupDeadheadKm: depotLegs?.pickupDeadheadKm ?? 0, returnKm: depotLegs?.returnKm ?? 0 };
+    routePolyline = route.polyline;
     source = 'google';
   } catch (e) {
     if (key) console.error('Routes API failed, using estimate:', (e as Error).message);
@@ -66,5 +74,5 @@ Deno.serve(async (req) => {
     return_km: legs.returnKm, distance_source: source, client_ip: ip,
   } });
   if (error) return json({ error: error.message }, 400);
-  return json(quote);
+  return json({ ...quote, route_polyline: routePolyline });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { CalendarClock, Car, Crosshair, MapPin, Minus, Plus, RotateCcw, Zap } from 'lucide-react';
+import { CalendarClock, Car, Crosshair, Flag, MapPin, Minus, Plus, RotateCcw, Zap } from 'lucide-react';
 import { Alert, Button, Field, Input, Select, Textarea, cx } from '@/components/ui';
 import { useQuery } from '@/hooks/useQuery';
 import { useOnline } from '@/hooks/useOnline';
@@ -9,6 +9,7 @@ import { kina, normalizePhone, pngLocalToIso, pngToday, uuid } from '@/lib/forma
 import { mapsEnabled } from '@/lib/maps';
 import { getFareQuote } from '@/lib/publicApi';
 import { MapPicker, type Pin, type PinKind } from '@/components/MapPicker';
+import { decodePolyline } from '@/lib/polyline';
 import { FareQuoteCard } from '@/components/FareQuoteCard';
 import { VEHICLE_CATEGORIES } from '@/lib/constants';
 import type { BookingType, FareQuote } from '@/lib/types';
@@ -53,6 +54,7 @@ export default function Book() {
   const [estimate, setEstimate] = useState<{ amount: number | null; is_custom: boolean } | null>(null);
   const [locating, setLocating] = useState(false);
   const [quote, setQuote] = useState<FareQuote | null>(null);
+  const [pickingDestination, setPickingDestination] = useState(false);
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const honeypot = useRef<HTMLInputElement>(null);
@@ -106,6 +108,11 @@ export default function Book() {
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [useMap, d.pickup_lat, d.pickup_lng, d.destination_lat, d.destination_lng, d.vehicle_category, d.booking_type]);
+
+  const mapCenter = location?.center_lat != null ? { lat: Number(location.center_lat), lng: Number(location.center_lng) } : null;
+  const pickupPin: Pin | null = d.pickup_lat ? { pos: { lat: Number(d.pickup_lat), lng: Number(d.pickup_lng) }, label: d.pickup_location } : null;
+  const destinationPin: Pin | null = d.destination_lat ? { pos: { lat: Number(d.destination_lat), lng: Number(d.destination_lng) }, label: d.destination } : null;
+  const route = useMemo(() => (quote?.route_polyline ? decodePolyline(quote.route_polyline) : null), [quote?.route_polyline]);
 
   const onPin = (kind: PinKind, pin: Pin) => {
     setD((p) => kind === 'pickup'
@@ -227,10 +234,17 @@ export default function Book() {
         </fieldset>
 
         {useMap && location && (
-          <MapPicker key={location.id} center={{ lat: Number(location.center_lat), lng: Number(location.center_lng) }}
-            pickup={d.pickup_lat ? { pos: { lat: Number(d.pickup_lat), lng: Number(d.pickup_lng) }, label: d.pickup_location } : null}
-            destination={d.destination_lat ? { pos: { lat: Number(d.destination_lat), lng: Number(d.destination_lng) }, label: d.destination } : null}
-            onChange={onPin} />
+          <>
+            {/* Inline map: pickup pins itself from the phone's GPS; shows the route once both pins are set */}
+            {!pickingDestination && (
+              <MapPicker key={location.id} center={mapCenter!} pickup={pickupPin} destination={destinationPin}
+                onChange={onPin} autoLocate route={route} />
+            )}
+            {pickingDestination && (
+              <MapPicker key={`${location.id}-dest`} fullscreen startActive="destination" center={destinationPin?.pos ?? pickupPin?.pos ?? mapCenter!}
+                pickup={pickupPin} destination={destinationPin} onChange={onPin} onClose={() => setPickingDestination(false)} />
+            )}
+          </>
         )}
 
         <div className="space-y-3 rounded-xl bg-white p-4 ring-1 ring-gray-200">
@@ -257,6 +271,16 @@ export default function Book() {
         </div>
 
         <div className="space-y-3 rounded-xl bg-white p-4 ring-1 ring-gray-200">
+          {useMap && (
+            <button type="button" onClick={() => setPickingDestination(true)}
+              className="flex w-full items-center gap-3 rounded-xl bg-red-50 p-3 text-left ring-2 ring-red-200 hover:ring-red-400">
+              <Flag className="h-5 w-5 shrink-0 text-red-600" />
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold text-ink">{d.destination_lat ? 'Change destination on map' : 'Where to? Pick on map'}</span>
+                <span className="block truncate text-sm text-gray-600">{d.destination_lat ? d.destination : 'Tap to open the map and drop a pin where you want to go'}</span>
+              </span>
+            </button>
+          )}
           <Field label="Destination" required error={errors.destination} hint={useMap ? 'Filled from your pin — edit if needed' : undefined}>
             <Input big placeholder="e.g. Jacksons Airport" value={d.destination} onChange={(e) => set('destination', e.target.value)} />
           </Field>

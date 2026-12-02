@@ -31,10 +31,11 @@ const FAKE_GOOGLE = () => {
         this.dot.style.left = o.title === 'Pickup' ? '30%' : '62%'; this.dot.style.top = o.title === 'Pickup' ? '55%' : '30%'; o.map.el.appendChild(this.dot); } }
     setMap(m) { if (!m && this.dot) this.dot.remove(); } setPosition(p) { this.pos = p; } }
   class LatLngBounds { extend() {} }
+  class Polyline { constructor(o) { this.o = o; (window.__lines ||= []).push(this); } setMap(m) { if (!m) this.removed = true; } }
   class Geocoder { async geocode(req) {
       if (req.location) return { results: [{ types: ['route'], formatted_address: `Pinned street ${req.location.lat.toFixed(3)}, Port Moresby, Papua New Guinea` }] };
       return { results: [{ formatted_address: `${req.address}, Port Moresby, Papua New Guinea`, geometry: { location: new LatLng(-9.47, 147.20) } }] }; } }
-  window.google = { maps: { Map, Marker, LatLngBounds, Geocoder, LatLng, SymbolPath: { CIRCLE: 0 } } };
+  window.google = { maps: { Map, Marker, LatLngBounds, Geocoder, LatLng, Polyline, SymbolPath: { CIRCLE: 0 } } };
   window.__fakeMapClick = (lat, lng) => window.__fakeMap._l.click.forEach((f) => f({ latLng: new LatLng(lat, lng) }));
 };
 
@@ -54,19 +55,29 @@ try {
     await c.getByTestId('map').waitFor();
     await c.getByText('Set your pickup and destination on the map').waitFor();
   });
-  await check('pickup from phone GPS, destination by tapping the map', async () => {
-    await c.getByRole('button', { name: 'Use my location' }).click();
+  await check('pickup pins itself from the phone GPS (no tap needed)', async () => {
     await c.waitForFunction(() => document.querySelector('input[value^="Pinned street -9.444"]'));
+  });
+  await check('tapping “Where to?” opens a full-screen map to pin the destination', async () => {
+    await c.getByRole('button', { name: /Where to\? Pick on map/ }).click();
+    const dlg = c.getByRole('dialog', { name: 'Choose your destination on the map' });
+    await dlg.waitFor();
+    if (!(await dlg.getByRole('button', { name: 'Confirm destination' }).isDisabled())) throw new Error('confirm enabled before pin');
     await c.evaluate(() => window.__fakeMapClick(-9.4700, 147.2000));
+    await dlg.getByText(/Pinned street -9\.470/).waitFor();
+    await shot(c, '19-fullscreen-destination');
+    await dlg.getByRole('button', { name: 'Confirm destination' }).click();
+    await dlg.waitFor({ state: 'detached' });
     await c.waitForFunction(() => document.querySelector('input[value^="Pinned street -9.470"]'));
   });
-  await check('instant upfront fare is shown with a breakdown', async () => {
+  await check('instant upfront fare with a breakdown, and the road route drawn on the map', async () => {
     await c.getByTestId('quote-total').waitFor();
     total = await c.getByTestId('quote-total').textContent();
     if (!/^K\d+\.00$/.test(total)) throw new Error('unexpected total ' + total);
     await c.getByRole('button', { name: /How is this calculated/ }).click();
     await c.getByText('Trip distance').waitFor();
     await c.getByText(/ICCC petrol price K6\.20/).waitFor();
+    await c.waitForFunction(() => (window.__lines || []).some((l) => !l.removed && l.o.path.length > 2 && l.o.strokeOpacity > 0));
     await shot(c, '20-map-booking-mobile');
   });
   await check('search a destination by name re-prices the trip', async () => {

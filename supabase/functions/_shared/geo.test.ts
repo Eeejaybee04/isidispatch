@@ -28,3 +28,15 @@ describe('geo', () => {
     expect(l.pickupDeadheadKm).toBe(0);
   });
 });
+
+import { parseTripRoute, tripRouteBody } from './geo';
+describe('trip route', () => {
+  it('builds a computeRoutes body', () => {
+    expect(tripRouteBody({ lat: 1, lng: 2 }, { lat: 3, lng: 4 }).destination.location.latLng).toEqual({ latitude: 3, longitude: 4 });
+  });
+  it('parses distance, time and road shape', () => {
+    expect(parseTripRoute({ routes: [{ distanceMeters: 8400, duration: '960s', polyline: { encodedPolyline: 'abc' } }] }))
+      .toEqual({ km: 8.4, minutes: 16, polyline: 'abc' });
+  });
+  it('fails without a route', () => { expect(() => parseTripRoute({ routes: [] })).toThrow(); });
+});

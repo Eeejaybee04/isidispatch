@@ -55,3 +55,18 @@ export function estimatedLegs(pickup: LatLng, destination: LatLng, depot: LatLng
     returnKm: depot ? haversineKm(destination, depot) * f : 0,
   };
 }
+
+/** Google Routes API computeRoutes request for the customer's trip (gives the road shape). */
+export function tripRouteBody(pickup: LatLng, destination: LatLng) {
+  const wp = (p: LatLng) => ({ location: { latLng: { latitude: p.lat, longitude: p.lng } } });
+  return { origin: wp(pickup), destination: wp(destination), travelMode: 'DRIVE', routingPreference: 'TRAFFIC_UNAWARE', polylineQuality: 'OVERVIEW' };
+}
+export const TRIP_ROUTE_FIELDS = 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline';
+
+/** Distance, minutes and encoded road shape of the first route; throws if none. */
+export function parseTripRoute(json: { routes?: { distanceMeters?: number; duration?: string; polyline?: { encodedPolyline?: string } }[] }) {
+  const r = json.routes?.[0];
+  if (!r || r.distanceMeters == null) throw new Error('No driving route found between pickup and destination');
+  const secs = r.duration ? Number(r.duration.replace('s', '')) : NaN;
+  return { km: r.distanceMeters / 1000, minutes: Number.isFinite(secs) ? Math.round(secs / 6) / 10 : null, polyline: r.polyline?.encodedPolyline ?? null };
+}

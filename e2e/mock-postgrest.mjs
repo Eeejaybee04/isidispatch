@@ -12,6 +12,13 @@ import http from 'node:http';
 import pg from 'pg';
 import { estimatedLegs } from '../supabase/functions/_shared/geo.ts';
 
+function encodePolyline(points) {
+  let out = '', pl = 0, pg = 0;
+  const enc = (v) => { v = v < 0 ? ~(v << 1) : v << 1; let s = ''; while (v >= 0x20) { s += String.fromCharCode((0x20 | (v & 0x1f)) + 63); v >>= 5; } return s + String.fromCharCode(v + 63); };
+  for (const p of points) { const la = Math.round(p.lat * 1e5), lo = Math.round(p.lng * 1e5); out += enc(la - pl) + enc(lo - pg); pl = la; pg = lo; }
+  return out;
+}
+
 const PORT = Number(process.env.PORT || 3999);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL || 'postgres:///isidispatch_test' });
 const ident = (s) => {
@@ -183,8 +190,10 @@ const server = http.createServer(async (req, res) => {
           trip_km: legs.tripKm, trip_minutes: 12, pickup_deadhead_km: legs.pickupDeadheadKm, return_km: legs.returnKm,
           distance_source: 'google' })])).rows[0].j;
       });
+      // Fake road shape: pickup → a bend → destination (so the UI draws a "road" line).
+      const mid = { lat: b.pickup.lat, lng: b.destination.lng };
       res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
-      return res.end(JSON.stringify(out));
+      return res.end(JSON.stringify({ ...out, route_polyline: encodePolyline([b.pickup, mid, b.destination]) }));
     }
     const m = url.pathname.match(/^\/rest\/v1\/(rpc\/)?([a-z_]+)$/);
     if (!m) { res.writeHead(404, cors); return res.end('{}'); }

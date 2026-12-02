@@ -48,7 +48,7 @@ export interface FareBreakdown {
   minimum_applied: boolean; regulated_cap: number | null; capped: boolean;
   distance_source?: 'google' | 'estimate'; depot?: string | null;
 }
-export interface FareQuote extends FareBreakdown { quote_id: string; expires_at: string; location_id: string }
+export interface FareQuote extends FareBreakdown { quote_id: string; expires_at: string; location_id: string; route_polyline?: string | null }
 
 export interface Driver {
   id: string; profile_id: string | null; location_id: string; full_name: string; phone: string | null;
