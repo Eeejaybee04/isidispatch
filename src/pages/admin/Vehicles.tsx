@@ -39,23 +39,21 @@ export default function Vehicles() {
       <QueryError error={q.error} onRetry={q.reload} />
       <Card>
         {q.loading && !q.data ? <Spinner /> : (
-          <Table head={['Registration', 'Vehicle', 'Category', 'Location', ...(isSuperAdmin ? ['Owner', 'Mgmt fee'] : []), 'Driver', 'Status', 'Rego expiry', 'Insurance', '']}
+          <Table head={['Vehicle', 'Location', ...(isSuperAdmin ? ['Owner / fee'] : []), 'Driver', 'Status', 'Rego / insurance expiry', '']}
             empty={!(q.data ?? []).length && <EmptyState title="No vehicles yet" />}>
             {(q.data ?? []).map((v) => (
               <tr key={v.id}>
-                <Td className="font-mono font-semibold">{v.registration_number}</Td>
-                <Td>{v.make} {v.model}<span className="block text-xs text-gray-500">{[v.year, v.colour].filter(Boolean).join(' · ')}</span></Td>
-                <Td>{VEHICLE_CATEGORIES[v.category]} · {v.seating_capacity} seats</Td>
+                <Td><span className="font-mono font-semibold">{v.registration_number}</span>
+                  <span className="block text-xs text-gray-500">{v.make} {v.model}{v.year ? ` · ${v.year}` : ''}{v.colour ? ` · ${v.colour}` : ''}</span>
+                  <span className="block text-xs text-gray-500">{VEHICLE_CATEGORIES[v.category]} · {v.seating_capacity} seats</span></Td>
                 <Td>{locationName(v.location_id)}</Td>
-                {isSuperAdmin && <Td>{v.vehicle_owners?.full_name ?? '—'}</Td>}
-                {isSuperAdmin && <Td className="tabular-nums">{Number(v.management_fee_percent)}%</Td>}
+                {isSuperAdmin && <Td>{v.vehicle_owners?.full_name ?? '—'}<span className="block text-xs text-gray-500">Isiway fee {Number(v.management_fee_percent)}%</span></Td>}
                 <Td>{v.vehicle_assignments?.find((a) => !a.ended_at)?.drivers?.full_name ?? <span className="text-gray-400">—</span>}</Td>
                 <Td><VehicleStatusBadge status={v.status} /></Td>
-                <Td className="text-xs">{expiry(v.registration_expiry)}</Td>
-                <Td className="text-xs">{expiry(v.insurance_expiry)}</Td>
-                <Td>{isSuperAdmin && <div className="flex gap-1">
+                <Td className="text-xs"><span className="block">Rego {expiry(v.registration_expiry)}</span><span className="block">Insurance {expiry(v.insurance_expiry)}</span></Td>
+                <Td>{isSuperAdmin && <div className="flex flex-wrap gap-1">
                   <IconBtn label="Edit" onClick={() => setEdit(v)}><Pencil className="h-4 w-4" /></IconBtn>
-                  <IconBtn label="Transfer location" onClick={() => setTransfer(v)}><ArrowLeftRight className="h-4 w-4" /></IconBtn>
+                  <IconBtn label="Transfer" onClick={() => setTransfer(v)}><ArrowLeftRight className="h-4 w-4" /></IconBtn>
                 </div>}</Td>
               </tr>
             ))}

@@ -50,10 +50,10 @@ export default function Drivers() {
                 <Td>{d.profile_id ? <Badge tone="green">Active</Badge> : <Badge>None</Badge>}</Td>
                 <Td>
                   {isSuperAdmin && (
-                    <div className="flex gap-1">
+                    <div className="flex flex-wrap gap-1">
                       <IconBtn label="Edit" onClick={() => setDialog({ kind: 'edit', d })}><Pencil className="h-4 w-4" /></IconBtn>
-                      <IconBtn label="Assign vehicle" onClick={() => setDialog({ kind: 'vehicle', d })}><Car className="h-4 w-4" /></IconBtn>
-                      <IconBtn label="Transfer location" onClick={() => setDialog({ kind: 'transfer', d })}><ArrowLeftRight className="h-4 w-4" /></IconBtn>
+                      <IconBtn label="Vehicle" onClick={() => setDialog({ kind: 'vehicle', d })}><Car className="h-4 w-4" /></IconBtn>
+                      <IconBtn label="Transfer" onClick={() => setDialog({ kind: 'transfer', d })}><ArrowLeftRight className="h-4 w-4" /></IconBtn>
                       <IconBtn label={d.profile_id ? 'Reset password' : 'Create login'} onClick={() => setDialog({ kind: 'login', d })}><KeyRound className="h-4 w-4" /></IconBtn>
                     </div>
                   )}
@@ -115,5 +115,10 @@ export default function Drivers() {
 }
 
 export function IconBtn({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
-  return <button title={label} aria-label={label} onClick={onClick} className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-ink">{children}</button>;
+  return (
+    <button title={label} onClick={onClick}
+      className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-gray-600 ring-1 ring-gray-200 hover:bg-gray-100 hover:text-ink max-md:py-2">
+      {children}<span>{label}</span>
+    </button>
+  );
 }

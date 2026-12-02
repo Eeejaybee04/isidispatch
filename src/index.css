@@ -6,3 +6,6 @@ html { -webkit-tap-highlight-color: transparent; }
 body { min-height: 100vh; }
 input, select, textarea, button { font-size: max(16px, 1em); } /* prevent iOS zoom on focus */
 @media (min-width: 640px) { input, select, textarea, button { font-size: inherit; } }
+
+/* Booking references / registrations never split across lines */
+.font-mono { white-space: nowrap; }

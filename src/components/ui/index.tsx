@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { Children, cloneElement, forwardRef, isValidElement, useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { AVAILABILITY, BOOKING_STATUS, PAYMENT_STATUS, TONE_CLASSES, VEHICLE_STATUS, type Tone } from '@/lib/constants';
 import type { BookingStatus, DriverAvailability, PaymentStatus, VehicleStatus } from '@/lib/types';
@@ -213,22 +213,44 @@ export function Segmented<T extends string>({ value, onChange, options }: {
   );
 }
 
-/** Simple responsive table wrapper. */
+/**
+ * Responsive table. On desktop it is a normal table; on screens narrower than 1280 px each row
+ * becomes a stacked card showing "Column: value", so no column or action
+ * button is ever hidden off-screen.
+ */
 export function Table({ head, children, empty }: { head: ReactNode[]; children: ReactNode; empty?: ReactNode }) {
+  const labels = head.map((h) => (typeof h === 'string' ? h : ''));
+  const rows = Children.map(children, (row) => {
+    if (!isValidElement<{ children?: ReactNode }>(row)) return row;
+    let i = 0;
+    const cells = Children.toArray(row.props.children).map((cell) =>
+      isValidElement<{ label?: string }>(cell) ? cloneElement(cell, { label: labels[i++] ?? '' }) : cell);
+    return cloneElement(row, {}, cells);
+  });
   return (
-    <div className="overflow-x-auto">
-      <table className="min-w-full divide-y divide-gray-200 text-sm">
-        <thead className="bg-gray-50">
-          <tr>{head.map((h, i) => <th key={i} scope="col" className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">{h}</th>)}</tr>
+    <div className="xl:overflow-x-auto">
+      <table className="min-w-full text-sm max-xl:block xl:divide-y xl:divide-gray-200">
+        <thead className="bg-gray-50 max-xl:hidden">
+          <tr>{head.map((h, i) => <th key={i} scope="col" className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">{h}</th>)}</tr>
         </thead>
-        <tbody className="divide-y divide-gray-100 bg-white">{children}</tbody>
+        <tbody className="bg-white max-xl:block max-xl:space-y-3 max-xl:bg-transparent max-xl:p-3 xl:divide-y xl:divide-gray-100
+          [&>tr]:max-xl:block [&>tr]:max-xl:rounded-xl [&>tr]:max-xl:bg-white [&>tr]:max-xl:px-3 [&>tr]:max-xl:py-2 [&>tr]:max-xl:shadow-sm [&>tr]:max-xl:ring-1 [&>tr]:max-xl:ring-gray-200">{rows}</tbody>
       </table>
       {empty}
     </div>
   );
 }
-export const Td = ({ children, className }: { children?: ReactNode; className?: string }) =>
-  <td className={cx('whitespace-nowrap px-3 py-2 align-top text-ink', className)}>{children}</td>;
+export const Td = ({ children, className, label }: { children?: ReactNode; className?: string; label?: string }) => (
+  <td data-label={label || undefined}
+    className={cx('px-3 py-2 align-top text-ink',
+      'max-xl:flex max-xl:items-start max-xl:justify-between max-xl:gap-4 max-xl:px-0 max-xl:py-1.5 max-xl:text-right',
+      'max-xl:before:shrink-0 max-xl:before:text-left max-xl:before:text-xs max-xl:before:font-semibold max-xl:before:uppercase max-xl:before:tracking-wide max-xl:before:text-gray-500 max-xl:before:content-[attr(data-label)]',
+      !label && 'max-xl:justify-start max-xl:border-t max-xl:border-gray-100 max-xl:pt-2 max-xl:text-left',
+      className)}>
+    {/* One wrapper so multi-line cells (name + phone, etc.) stack together on phones */}
+    <span className="max-xl:min-w-0 max-xl:break-words xl:contents">{children}</span>
+  </td>
+);
 
 /** Shown when a data load fails, so an outage is never mistaken for "no bookings". */
 export function QueryError({ error, onRetry, className }: { error: string | null | undefined; onRetry?: () => void; className?: string }) {
