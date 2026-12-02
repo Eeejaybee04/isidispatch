@@ -10,6 +10,7 @@
 // foreign keys and for to-many reverse foreign keys, one level deep.
 import http from 'node:http';
 import pg from 'pg';
+import { estimatedLegs } from '../supabase/functions/_shared/geo.ts';
 
 const PORT = Number(process.env.PORT || 3999);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL || 'postgres:///isidispatch_test' });
@@ -168,6 +169,23 @@ const server = http.createServer(async (req, res) => {
   let body = '';
   for await (const chunk of req) body += chunk;
   try {
+    if (url.pathname === '/functions/v1/fare-quote') {
+      // Stand-in for the fare-quote Edge Function: estimated legs, priced by the real DB function.
+      const b = JSON.parse(body || '{}');
+      const out = await withRole({ ...req, headers: { ...req.headers, authorization: 'Bearer x.' + Buffer.from(JSON.stringify({ role: 'service' })).toString('base64url') } }, async (c) => {
+        await c.query("select set_config('role', 'service_role', true), set_config('request.jwt.claims', '{}', true)");
+        const ctx = (await c.query('select public.quote_context($1) j', [b.location_id])).rows[0].j;
+        const depot = ctx.depot_lat != null ? { lat: Number(ctx.depot_lat), lng: Number(ctx.depot_lng) } : null;
+        const legs = estimatedLegs(b.pickup, b.destination, depot, Number(ctx.road_factor));
+        return (await c.query('select public.create_fare_quote($1::jsonb) j', [JSON.stringify({
+          location_id: b.location_id, vehicle_category: b.vehicle_category, booking_type: b.booking_type,
+          pickup_lat: b.pickup.lat, pickup_lng: b.pickup.lng, destination_lat: b.destination.lat, destination_lng: b.destination.lng,
+          trip_km: legs.tripKm, trip_minutes: 12, pickup_deadhead_km: legs.pickupDeadheadKm, return_km: legs.returnKm,
+          distance_source: 'google' })])).rows[0].j;
+      });
+      res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify(out));
+    }
     const m = url.pathname.match(/^\/rest\/v1\/(rpc\/)?([a-z_]+)$/);
     if (!m) { res.writeHead(404, cors); return res.end('{}'); }
     const parsed = body ? JSON.parse(body) : {};

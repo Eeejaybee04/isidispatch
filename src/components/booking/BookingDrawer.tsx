@@ -10,7 +10,7 @@ import { supabase } from '@/lib/supabase';
 import { BOOKING_STATUS, PAYMENT_METHODS, SOURCES, VEHICLE_CATEGORIES } from '@/lib/constants';
 import { displayPhone, isoToPngLocalInput, kina, pngDateTime, pngLocalInputToIso, waLink } from '@/lib/format';
 import { siteUrl } from '@/lib/publicApi';
-import type { BookingStatus, DriverBoardRow, HistoryRow, Payment, PaymentMethod } from '@/lib/types';
+import type { BookingStatus, DriverBoardRow, FareBreakdown, HistoryRow, Payment, PaymentMethod } from '@/lib/types';
 import { PaymentForm } from './PaymentForm';
 
 const NEXT: Partial<Record<BookingStatus, BookingStatus>> = {
@@ -69,7 +69,9 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string | null
             <Row k="Location">{b.locations?.name}</Row>
             <Row k="Pickup">{b.pickup_location}{b.pickup_landmark && <Sub>Landmark: {b.pickup_landmark}</Sub>}
               {b.pickup_lat && <Sub><a className="text-brand-600 underline" target="_blank" rel="noreferrer" href={`https://maps.google.com/?q=${b.pickup_lat},${b.pickup_lng}`}>Open location pin</a></Sub>}</Row>
-            <Row k="Destination">{b.destination}</Row>
+            <Row k="Destination">{b.destination}
+              {b.destination_lat && <Sub><a className="text-brand-600 underline" target="_blank" rel="noreferrer" href={`https://maps.google.com/?q=${b.destination_lat},${b.destination_lng}`}>Open destination pin</a></Sub>}</Row>
+            {b.distance_km != null && <Row k="Distance">{Number(b.distance_km).toFixed(1)} km{b.fare_breakdown?.out_of_town ? ' · out of town' : ''}</Row>}
             <Row k="When">{b.booking_type === 'scheduled' ? <Badge tone="violet">Scheduled · {pngDateTime(b.scheduled_at)}</Badge> : 'Ride now'}</Row>
             <Row k="Passengers">{b.passengers}{b.vehicle_category && ` · prefers ${VEHICLE_CATEGORIES[b.vehicle_category]}`}</Row>
             {b.instructions && <Row k="Instructions"><span className="whitespace-pre-wrap">{b.instructions}</span></Row>}
@@ -97,6 +99,7 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string | null
           <Section title="Fare & payment">
             <Row k="Estimated">{kina(b.estimated_fare)}</Row>
             <Row k="Confirmed">{fare != null ? <strong>{kina(fare)}</strong> : <Badge tone="amber">Not confirmed</Badge>}</Row>
+            {b.fare_breakdown && <Row k="Fare basis"><FareBasis f={b.fare_breakdown} /></Row>}
             <Row k="Paid (verified)">{kina(b.amount_paid)} <PaymentBadge status={b.payment_status} /></Row>
             {q.data!.p.length > 0 && (
               <ul className="divide-y divide-gray-100 border-t border-gray-100">
@@ -138,6 +141,16 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string | null
         </div>
       )}
     </Drawer>
+  );
+}
+
+function FareBasis({ f }: { f: FareBreakdown }) {
+  return (
+    <div className="text-xs text-gray-600">
+      <p>{f.distance_source === 'google' ? 'Map distance' : 'Estimated distance'} {Number(f.trip_km).toFixed(1)} km · {f.fuel.type} K{Number(f.fuel.price_per_litre).toFixed(2)}/L</p>
+      {f.lines.filter((l) => Number(l.amount) > 0).map((l) => <p key={l.key}>{l.label}: {kina(l.amount)}</p>)}
+      {f.capped && <p className="font-medium text-amber-700">Capped at ICCC maximum {kina(f.regulated_cap)}</p>}
+    </div>
   );
 }
 

@@ -15,6 +15,28 @@
 
 Architecture, schema, security model, UI design and the development checklist are in **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
+## Distance-based pricing (Uber-style)
+
+Customers drop a **pickup pin** (or use their phone's GPS) and a **destination pin** on Google Maps and see an upfront fare:
+
+```
+fare = flag-fall + trip km × (fuel cost/km + running cost/km)
+     + driver travel from the depot (beyond the free km) + return to depot for out-of-town trips
+     + unforeseen-costs % + IsiFleets margin %   → minimum fare → rounded up
+     → capped at the ICCC maximum taxi fare (on by default)
+fuel cost/km = this month's ICCC fuel price × vehicle L/100 km
+```
+
+- **Fuel prices** come from ICCC's monthly notice on iccc.gov.pg. The `fuel-price-sync` function runs daily on the 1st–15th (pg_cron). It records the exact Port Moresby price and applies ICCC's "all other centres" average change to other locations. Unusual changes (over 25 %) wait for admin approval in **Admin → Pricing & Fuel**, where prices can also be entered manually from the ICCC PDF.
+- **Road distances** come from the Google Routes API via the `fare-quote` function, which uses a server key. Customers can't fake distances. Without a server key, distances are estimated (straight line × road factor) and the fare stays an estimate for dispatch to confirm.
+- **PNG taxi fares are regulated by the ICCC.** The cap (default K5.00 + K6.70/km, the Oct–Dec 2026 interim fare) keeps every quote at or below the approved maximum. Update it when ICCC gazettes new fares.
+
+### Google Maps setup
+1. In Google Cloud Console, create a project, enable billing, and enable **Maps JavaScript API**, **Geocoding API** and **Routes API**.
+2. **Browser key:** restrict it to *Websites* → `https://angelic-unwritten-deal.replit.app/*` (and your custom domain), and to the Maps JavaScript and Geocoding APIs. Add it in Replit as `VITE_GOOGLE_MAPS_API_KEY`, then republish.
+3. **Server key:** restrict it to the Routes API. Add it in Supabase → Edge Functions → Secrets as `GOOGLE_MAPS_SERVER_KEY`.
+4. In **Admin → Pricing & Fuel**, set the depot (e.g. Edai Town) and review all fare settings.
+
 ## Stack
 
 React 18 · TypeScript · Tailwind CSS · Vite · PWA · Supabase (PostgreSQL, Auth, Realtime, Storage, Edge Functions) · Replit · GitHub
@@ -39,7 +61,10 @@ docs/                    architecture & design, screenshots
 | `VITE_SUPABASE_URL` | Replit Secrets / `.env` | Supabase → Project Settings → API → Project URL |
 | `VITE_SUPABASE_ANON_KEY` | Replit Secrets / `.env` | The **anon public** key. Safe in the browser because RLS protects the data. |
 | `VITE_PUBLIC_SITE_URL` | optional | Public URL used in WhatsApp share links (defaults to the current origin) |
-| `ALLOWED_ORIGIN` | Supabase Edge Function secret | Your site URL, used for CORS on `admin-users` |
+| `ALLOWED_ORIGIN` | Supabase Edge Function secret | Your site URL (CORS for the Edge Functions) |
+| `VITE_GOOGLE_MAPS_API_KEY` | Replit Secrets / `.env` | Google Maps **browser** key, restricted to your domain (optional) |
+| `GOOGLE_MAPS_SERVER_KEY` | Supabase Edge Function secret | Google **Routes API** key for `fare-quote` (optional) |
+| `CRON_SECRET` | Supabase Edge Function secret | Shared secret for the scheduled `fuel-price-sync` (also stored in Vault as `fuel_sync_secret`) |
 
 > ⚠️ Never put the **service_role** key in any `VITE_*` variable or in the repo. Only the Edge Function uses it, and Supabase provides it to the function automatically.
 
@@ -89,9 +114,9 @@ Add the two `VITE_*` secrets **before** building, because Vite embeds them at bu
 ## Testing
 
 ```bash
-npm test             # unit tests (formatting, phone normalisation, CSV safety)
+npm test             # unit tests incl. the ICCC notice reader against 16 real notices
 npm run typecheck
-npm run test:db      # 74 database acceptance assertions; needs local PostgreSQL (psql/createdb)
+npm run test:db      # 109 database assertions (acceptance + pricing); needs local PostgreSQL
 ```
 
 The database suite runs the real migrations on plain PostgreSQL with a small Supabase stub. It exercises the spec's acceptance criteria as the anon, dispatcher, driver and admin roles: both locations booking, location scoping, eligible-only assignment, double-assignment prevention, decline back to the queue, the full trip lifecycle, unverified electronic payments, the 20/80 split and its history, walk-ins, reports, audit logs, and that drivers cannot edit or delete records.

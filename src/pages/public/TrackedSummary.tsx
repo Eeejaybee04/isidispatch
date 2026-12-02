@@ -46,6 +46,7 @@ export function TrackedSummary({ b, token }: { b: TrackedBooking; token: string 
             ['Location', b.location.name],
             ['Pickup', <>{b.pickup_location}{b.pickup_landmark && <span className="block text-xs text-gray-500">Landmark: {b.pickup_landmark}</span>}</>],
             ['Destination', b.destination],
+            ...(b.distance_km != null ? [['Distance', `${Number(b.distance_km).toFixed(1)} km`]] : []),
             ['When', b.booking_type === 'scheduled' ? pngDateTime(b.scheduled_at) : 'Ride now'],
             ['Passengers', b.passengers],
             [b.confirmed_fare != null ? 'Confirmed fare' : 'Estimated fare', fare != null ? kina(fare) : 'Dispatch will confirm'],

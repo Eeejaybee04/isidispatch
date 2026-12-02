@@ -67,6 +67,10 @@ Migrations are in `supabase/migrations/`:
 | 4 | `payments_fleet_reports` | payments, verification, refunds, remittance, fleet admin, views, reports, grants, realtime |
 | 5 | `default_configuration` | default settings + POM / WWK locations |
 | 6 | `storage` | private `payment-proofs` bucket + policies |
+| 7 | `distance_pricing` | fuel prices, versioned pricing rules, fare quotes, `compute_fare`, quote/booking integration |
+| 8 | `fuel_sync_schedule` | pg_cron job calling `fuel-price-sync` daily on the 1st–15th |
+| 9 | `explicit_api_grants` | explicit table privileges (newer Supabase projects grant none by default) |
+| 10 | `fuel_sync_tolerance` | automatic sync keeps precise prices within 1 toea |
 
 Main tables and relationships:
 
@@ -170,5 +174,12 @@ Enforcement layers:
 - [ ] Configure real zones, fares, contact numbers and opening hours; run `supabase/demo_cleanup.sql`
 - [ ] Turn on Supabase daily backups / PITR; set `ALLOWED_ORIGIN` on the Edge Function
 - [ ] Pilot with one dispatcher and two drivers per location
+
+**Distance pricing (added Dec 2026)** ✅
+- [x] Google Maps pin picker (GPS pickup, tap/drag/search destination), upfront quotes
+- [x] Server-side Routes distances (depot → pickup → destination → depot), estimate fallback
+- [x] Monthly ICCC fuel sync with admin review, manual entry, history
+- [x] Versioned pricing rules, fare calculator, ICCC maximum fare cap
+- [ ] Add Google API keys; set depot coordinates; confirm fare settings and regulatory position with ICCC
 
 **Phases 3–4 (not in the MVP):** WhatsApp Business API, SMS, an AI booking assistant, Tok Pisin, GPS tracking, automatic allocation, payment gateways, the owner portal, corporate accounts, Zoho Books, loyalty programmes and IsiWallet.

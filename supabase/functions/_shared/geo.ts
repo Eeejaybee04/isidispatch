@@ -1,0 +1,57 @@
+// Distance helpers shared by Edge Functions (pure, unit-tested).
+export interface LatLng { lat: number; lng: number }
+
+export function haversineKm(a: LatLng, b: LatLng): number {
+  const R = 6371, rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+export function isLatLng(v: unknown): v is LatLng {
+  const p = v as LatLng;
+  return !!p && Number.isFinite(p.lat) && Number.isFinite(p.lng) && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180;
+}
+
+export interface Legs { tripKm: number; tripMinutes: number | null; pickupDeadheadKm: number; returnKm: number }
+
+/**
+ * Google Routes API computeRouteMatrix request: origins [depot, pickup, destination],
+ * destinations [pickup, destination, depot]; we need the diagonal
+ * (depot→pickup, pickup→destination, destination→depot).
+ */
+export function routeMatrixBody(pickup: LatLng, destination: LatLng, depot: LatLng | null) {
+  const wp = (p: LatLng) => ({ waypoint: { location: { latLng: { latitude: p.lat, longitude: p.lng } } } });
+  const origins = depot ? [depot, pickup, destination] : [pickup];
+  const destinations = depot ? [pickup, destination, depot] : [destination];
+  return { origins: origins.map(wp), destinations: destinations.map(wp), travelMode: 'DRIVE', routingPreference: 'TRAFFIC_UNAWARE' };
+}
+
+interface MatrixElement { originIndex?: number; destinationIndex?: number; distanceMeters?: number; duration?: string; condition?: string }
+
+/** Turn the matrix response into the three legs; throws if the trip leg has no route. */
+export function legsFromMatrix(elements: MatrixElement[], hasDepot: boolean): Legs {
+  const find = (o: number, d: number) => elements.find((e) => (e.originIndex ?? 0) === o && (e.destinationIndex ?? 0) === d);
+  const km = (e?: MatrixElement) => (e && e.condition !== 'ROUTE_NOT_FOUND' && e.distanceMeters != null ? e.distanceMeters / 1000 : null);
+  const trip = hasDepot ? find(1, 1) : find(0, 0);
+  const tripKm = km(trip);
+  if (tripKm == null) throw new Error('No driving route found between pickup and destination');
+  const secs = trip?.duration ? Number(trip.duration.replace('s', '')) : NaN;
+  return {
+    tripKm,
+    tripMinutes: Number.isFinite(secs) ? Math.round(secs / 6) / 10 : null,
+    pickupDeadheadKm: hasDepot ? km(find(0, 0)) ?? 0 : 0,
+    returnKm: hasDepot ? km(find(2, 2)) ?? 0 : 0,
+  };
+}
+
+/** Straight-line distances × road factor when Google routing is unavailable. */
+export function estimatedLegs(pickup: LatLng, destination: LatLng, depot: LatLng | null, roadFactor: number): Legs {
+  const f = roadFactor || 1.4;
+  return {
+    tripKm: haversineKm(pickup, destination) * f,
+    tripMinutes: null,
+    pickupDeadheadKm: depot ? haversineKm(depot, pickup) * f : 0,
+    returnKm: depot ? haversineKm(destination, depot) * f : 0,
+  };
+}

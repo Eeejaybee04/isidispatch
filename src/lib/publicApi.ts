@@ -1,5 +1,5 @@
-import { rpc } from './supabase';
-import type { BookingOptions, PublicBookingResult, TrackedBooking } from './types';
+import { errorMessage, rpc, supabase } from './supabase';
+import type { BookingOptions, FareQuote, PublicBookingResult, TrackedBooking } from './types';
 
 const OPTIONS_CACHE = 'isd.options.v1';
 
@@ -35,4 +35,18 @@ export function rememberBooking(b: RecentBooking) {
 
 export function siteUrl(): string {
   return (import.meta.env.VITE_PUBLIC_SITE_URL as string | undefined) || window.location.origin;
+}
+
+/** Upfront fare from the fare-quote Edge Function (road distances are worked out on the server). */
+export async function getFareQuote(body: {
+  location_id: string; pickup: { lat: number; lng: number }; destination: { lat: number; lng: number };
+  vehicle_category: string | null; booking_type: string;
+}): Promise<FareQuote> {
+  const { data, error } = await supabase.functions.invoke('fare-quote', { body });
+  if (error) {
+    let msg = errorMessage(error);
+    try { const ctx = (error as { context?: Response }).context; if (ctx) msg = (await ctx.json()).error ?? msg; } catch { /* ignore */ }
+    throw new Error(msg);
+  }
+  return data as FareQuote;
 }

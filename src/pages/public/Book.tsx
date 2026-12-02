@@ -6,8 +6,12 @@ import { useQuery } from '@/hooks/useQuery';
 import { useOnline } from '@/hooks/useOnline';
 import { cachedBookingOptions, createPublicBooking, estimateFare, getBookingOptions, rememberBooking } from '@/lib/publicApi';
 import { kina, normalizePhone, pngLocalToIso, pngToday, uuid } from '@/lib/format';
+import { mapsEnabled } from '@/lib/maps';
+import { getFareQuote } from '@/lib/publicApi';
+import { MapPicker, type Pin, type PinKind } from '@/components/MapPicker';
+import { FareQuoteCard } from '@/components/FareQuoteCard';
 import { VEHICLE_CATEGORIES } from '@/lib/constants';
-import type { BookingType } from '@/lib/types';
+import type { BookingType, FareQuote } from '@/lib/types';
 
 const DRAFT_KEY = 'isd.bookingDraft.v1';
 
@@ -18,13 +22,14 @@ interface Draft {
   destination: string; destination_zone_id: string; passengers: number;
   booking_type: BookingType; date: string; time: string;
   vehicle_category: string; instructions: string; pickup_lat: string; pickup_lng: string;
+  destination_lat: string; destination_lng: string;
 }
 
 const emptyDraft = (): Draft => ({
   requestId: uuid(), location_id: '', customer_name: '', customer_phone: '',
   pickup_location: '', pickup_zone_id: '', pickup_landmark: '', destination: '', destination_zone_id: '',
   passengers: 1, booking_type: 'ride_now', date: pngToday(), time: '', vehicle_category: '', instructions: '',
-  pickup_lat: '', pickup_lng: '',
+  pickup_lat: '', pickup_lng: '', destination_lat: '', destination_lng: '',
 });
 
 function loadDraft(): Draft {
@@ -47,6 +52,9 @@ export default function Book() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [estimate, setEstimate] = useState<{ amount: number | null; is_custom: boolean } | null>(null);
   const [locating, setLocating] = useState(false);
+  const [quote, setQuote] = useState<FareQuote | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
   const honeypot = useRef<HTMLInputElement>(null);
   const inFlight = useRef(false);
 
@@ -72,6 +80,39 @@ export default function Book() {
 
   const location = useMemo(() => options?.locations.find((l) => l.id === d.location_id), [options, d.location_id]);
   const zones = location?.zones ?? [];
+  // Uber-style map + instant distance pricing when Google Maps is configured and the location has pricing on.
+  const useMap = Boolean(mapsEnabled && location?.distance_pricing && location.center_lat != null);
+  const hasPins = Boolean(d.pickup_lat && d.destination_lat);
+
+  const requestQuote = async (): Promise<FareQuote | null> => {
+    if (!useMap || !hasPins || !location) return null;
+    setQuoteLoading(true); setQuoteError(null);
+    try {
+      const q = await getFareQuote({
+        location_id: location.id,
+        pickup: { lat: Number(d.pickup_lat), lng: Number(d.pickup_lng) },
+        destination: { lat: Number(d.destination_lat), lng: Number(d.destination_lng) },
+        vehicle_category: d.vehicle_category || null, booking_type: d.booking_type,
+      });
+      setQuote(q); return q;
+    } catch (e) { setQuote(null); setQuoteError((e as Error).message); return null; }
+    finally { setQuoteLoading(false); }
+  };
+  // Re-price (debounced) whenever the pins, vehicle or booking type change.
+  useEffect(() => {
+    setQuote(null); setQuoteError(null);
+    if (!useMap || !hasPins) return;
+    const t = setTimeout(requestQuote, 600);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [useMap, d.pickup_lat, d.pickup_lng, d.destination_lat, d.destination_lng, d.vehicle_category, d.booking_type]);
+
+  const onPin = (kind: PinKind, pin: Pin) => {
+    setD((p) => kind === 'pickup'
+      ? { ...p, pickup_lat: pin.pos.lat.toFixed(6), pickup_lng: pin.pos.lng.toFixed(6), pickup_location: pin.label.slice(0, 300) }
+      : { ...p, destination_lat: pin.pos.lat.toFixed(6), destination_lng: pin.pos.lng.toFixed(6), destination: pin.label.slice(0, 300) });
+    setErrors((e) => { const n = { ...e }; delete n[kind === 'pickup' ? 'pickup_location' : 'destination']; return n; });
+  };
 
   // Live fare estimate when both zones are known. The server recalculates on submit.
   useEffect(() => {
@@ -113,7 +154,11 @@ export default function Book() {
     inFlight.current = true;
     setSubmitting(true);
     try {
+      // Use a fresh quote (quotes expire after ~30 minutes).
+      let q = quote;
+      if (useMap && hasPins && (!q || new Date(q.expires_at).getTime() < Date.now() + 60000)) q = await requestQuote();
       const res = await createPublicBooking({
+        fare_quote_id: useMap && q ? q.quote_id : null,
         client_request_id: d.requestId, // same ID on every retry => no duplicate bookings
         website: honeypot.current?.value ?? '',
         location_id: d.location_id,
@@ -133,7 +178,7 @@ export default function Book() {
       });
       rememberBooking({ reference: res.reference, token: res.tracking_token, at: new Date().toISOString(), location: location?.name ?? '' });
       // keep name/phone for next time, clear the trip details and start a fresh request id
-      const next = { ...emptyDraft(), customer_name: d.customer_name, customer_phone: d.customer_phone, location_id: d.location_id };
+      const next: Draft = { ...emptyDraft(), customer_name: d.customer_name, customer_phone: d.customer_phone, location_id: d.location_id };
       try { localStorage.setItem(DRAFT_KEY, JSON.stringify(next)); } catch { /* ignore */ }
       navigate(`/book/confirmation?t=${encodeURIComponent(res.tracking_token)}`, { replace: true });
     } catch (e) {
@@ -155,7 +200,9 @@ export default function Book() {
   return (
     <div className="mx-auto max-w-xl px-4 py-6">
       <h1 className="text-2xl font-bold text-ink">Book a ride</h1>
-      <p className="mt-1 text-sm text-gray-600">No account needed. Use landmarks — our dispatch team will confirm your fare and driver.</p>
+      <p className="mt-1 text-sm text-gray-600">{useMap
+        ? 'No account needed. Pin your pickup and destination to see your fare instantly.'
+        : 'No account needed. Use landmarks — our dispatch team will confirm your fare and driver.'}</p>
 
       {optionsError && !options && <Alert className="mt-4">Could not load booking options. Check your connection and refresh.</Alert>}
 
@@ -179,21 +226,19 @@ export default function Book() {
           {errors.location_id && <p className="mt-1 text-xs text-red-600">{errors.location_id}</p>}
         </fieldset>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Your name" required error={errors.customer_name}>
-            <Input big autoComplete="name" value={d.customer_name} onChange={(e) => set('customer_name', e.target.value)} />
-          </Field>
-          <Field label="Mobile number" required error={errors.customer_phone} hint="Dispatch will contact you on this number">
-            <Input big type="tel" inputMode="tel" autoComplete="tel" placeholder="7123 4567" value={d.customer_phone} onChange={(e) => set('customer_phone', e.target.value)} />
-          </Field>
-        </div>
+        {useMap && location && (
+          <MapPicker key={location.id} center={{ lat: Number(location.center_lat), lng: Number(location.center_lng) }}
+            pickup={d.pickup_lat ? { pos: { lat: Number(d.pickup_lat), lng: Number(d.pickup_lng) }, label: d.pickup_location } : null}
+            destination={d.destination_lat ? { pos: { lat: Number(d.destination_lat), lng: Number(d.destination_lng) }, label: d.destination } : null}
+            onChange={onPin} />
+        )}
 
         <div className="space-y-3 rounded-xl bg-white p-4 ring-1 ring-gray-200">
-          <Field label="Pickup location" required error={errors.pickup_location}>
+          <Field label={useMap ? 'Pickup address' : 'Pickup location'} required error={errors.pickup_location} hint={useMap ? 'Filled from your pin — edit if needed' : undefined}>
             <Input big placeholder="e.g. Boroko, outside Food World" value={d.pickup_location} onChange={(e) => set('pickup_location', e.target.value)} />
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
-            {zones.length > 0 && (
+            {zones.length > 0 && !useMap && (
               <Field label="Pickup area">
                 <Select big value={d.pickup_zone_id} onChange={(e) => set('pickup_zone_id', e.target.value)}>
                   <option value="">Not sure / other</option>
@@ -205,17 +250,17 @@ export default function Book() {
               <Input big placeholder="e.g. near the church" value={d.pickup_landmark} onChange={(e) => set('pickup_landmark', e.target.value)} />
             </Field>
           </div>
-          <button type="button" onClick={usePin} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-600 hover:underline">
+          {!useMap && <button type="button" onClick={usePin} className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-600 hover:underline">
             <Crosshair className="h-4 w-4" />
             {locating ? 'Finding your location…' : d.pickup_lat ? `Location pin added (${d.pickup_lat}, ${d.pickup_lng})` : 'Add my location pin (optional)'}
-          </button>
+          </button>}
         </div>
 
         <div className="space-y-3 rounded-xl bg-white p-4 ring-1 ring-gray-200">
-          <Field label="Destination" required error={errors.destination}>
+          <Field label="Destination" required error={errors.destination} hint={useMap ? 'Filled from your pin — edit if needed' : undefined}>
             <Input big placeholder="e.g. Jacksons Airport" value={d.destination} onChange={(e) => set('destination', e.target.value)} />
           </Field>
-          {zones.length > 0 && (
+          {zones.length > 0 && !useMap && (
             <Field label="Destination area">
               <Select big value={d.destination_zone_id} onChange={(e) => set('destination_zone_id', e.target.value)}>
                 <option value="">Not sure / other</option>
@@ -223,6 +268,33 @@ export default function Book() {
               </Select>
             </Field>
           )}
+        </div>
+
+        {useMap ? (
+          hasPins ? <FareQuoteCard quote={quote} loading={quoteLoading} error={quoteError} />
+            : <p className="rounded-xl bg-brand-50 p-4 text-sm text-brand-900 ring-1 ring-brand-100">Set your pickup and destination on the map to see your fare instantly.</p>
+        ) : (
+        <div className="rounded-xl bg-brand-50 p-4 ring-1 ring-brand-100">
+            <div className="flex items-start gap-2 text-sm text-brand-900">
+              <Car className="mt-0.5 h-4 w-4 shrink-0" />
+              <p>
+              {estimate?.amount != null
+                ? <>Estimated fare: <strong>{kina(estimate.amount)}</strong> — dispatch confirms the final fare.</>
+                : estimate?.is_custom || (d.pickup_zone_id && d.destination_zone_id)
+                  ? <>This trip needs a custom quote. Dispatch will confirm the fare before your ride.</>
+                  : <>Dispatch will confirm your fare and driver after you book.</>}
+              </p>
+            </div>
+          </div>
+        )}
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Your name" required error={errors.customer_name}>
+            <Input big autoComplete="name" value={d.customer_name} onChange={(e) => set('customer_name', e.target.value)} />
+          </Field>
+          <Field label="Mobile number" required error={errors.customer_phone} hint="Dispatch will contact you on this number">
+            <Input big type="tel" inputMode="tel" autoComplete="tel" placeholder="7123 4567" value={d.customer_phone} onChange={(e) => set('customer_phone', e.target.value)} />
+          </Field>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -268,19 +340,6 @@ export default function Book() {
         <Field label="Additional instructions (optional)">
           <Textarea maxLength={1000} placeholder="Luggage, children, wheelchair, gate colour…" value={d.instructions} onChange={(e) => set('instructions', e.target.value)} />
         </Field>
-
-        <div className="rounded-xl bg-brand-50 p-4 ring-1 ring-brand-100">
-          <div className="flex items-start gap-2 text-sm text-brand-900">
-            <Car className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>
-            {estimate?.amount != null
-              ? <>Estimated fare: <strong>{kina(estimate.amount)}</strong> — dispatch confirms the final fare.</>
-              : estimate?.is_custom || (d.pickup_zone_id && d.destination_zone_id)
-                ? <>This trip needs a custom quote. Dispatch will confirm the fare before your ride.</>
-                : <>Dispatch will confirm your fare and driver after you book.</>}
-            </p>
-          </div>
-        </div>
 
         {submitError && (
           <Alert>

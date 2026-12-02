@@ -25,6 +25,7 @@ const Fares = lazy(() => import('./pages/admin/Fares'));
 const Payments = lazy(() => import('./pages/admin/Payments'));
 const Reports = lazy(() => import('./pages/admin/Reports'));
 const SettingsPage = lazy(() => import('./pages/admin/Settings'));
+const Pricing = lazy(() => import('./pages/admin/Pricing'));
 const DriverHome = lazy(() => import('./pages/driver/DriverHome'));
 const DriverBookings = lazy(() => import('./pages/driver/DriverBookings'));
 const DriverSales = lazy(() => import('./pages/driver/DriverSales'));
@@ -61,6 +62,7 @@ export default function App() {
             <Route path="owners" element={<RequireRole roles={['super_admin']}><Owners /></RequireRole>} />
             <Route path="locations" element={<RequireRole roles={['super_admin']}><Locations /></RequireRole>} />
             <Route path="settings" element={<RequireRole roles={['super_admin']}><SettingsPage /></RequireRole>} />
+            <Route path="pricing" element={<RequireRole roles={['super_admin']}><Pricing /></RequireRole>} />
           </Route>
 
           <Route path="/driver" element={<RequireRole roles={['driver']}><DriverLayout /></RequireRole>}>

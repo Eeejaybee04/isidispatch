@@ -18,6 +18,8 @@ export interface Location {
   id: string; code: string; name: string; province: string | null; timezone: string; is_active: boolean;
   operating_hours: Record<string, { open: string; close: string }>; contact_phone: string | null;
   contact_whatsapp: string | null; sort_order: number;
+  center_lat: number | null; center_lng: number | null; depot_name: string | null;
+  depot_lat: number | null; depot_lng: number | null; iccc_centre_name: string | null;
 }
 export interface Zone { id: string; location_id: string; name: string; description: string | null; is_active: boolean; sort_order: number }
 export interface Profile { id: string; full_name: string; phone: string | null; role: AppRole | null; is_active: boolean }
@@ -33,7 +35,20 @@ export interface Booking {
   intended_payment_method: PaymentMethod | null; tracking_token: string; cancel_reason: string | null;
   completed_at: string | null; cancelled_at: string | null; created_at: string; updated_at: string;
   pickup_lat: number | null; pickup_lng: number | null;
+  destination_lat: number | null; destination_lng: number | null; distance_km: number | null;
+  fare_breakdown: FareBreakdown | null; fare_quote_id: string | null;
 }
+
+export interface FareLine { key: string; label: string; amount: number }
+export interface FareBreakdown {
+  total: number; vehicle_category: string; trip_km: number; trip_minutes: number | null;
+  pickup_deadhead_km: number; billable_pickup_km: number; out_of_town: boolean; return_km: number;
+  fuel: { type: 'petrol' | 'diesel'; price_per_litre: number; effective_from: string; source: string; litres_per_100km: number };
+  fuel_cost_per_km: number; cost_per_km: number; lines: FareLine[]; calculated: number; rounded: number;
+  minimum_applied: boolean; regulated_cap: number | null; capped: boolean;
+  distance_source?: 'google' | 'estimate'; depot?: string | null;
+}
+export interface FareQuote extends FareBreakdown { quote_id: string; expires_at: string; location_id: string }
 
 export interface Driver {
   id: string; profile_id: string | null; location_id: string; full_name: string; phone: string | null;
@@ -84,6 +99,7 @@ export interface PublicLocation {
   id: string; code: string; name: string; province: string | null; contact_phone: string | null;
   contact_whatsapp: string | null; operating_hours: Record<string, { open: string; close: string }>;
   is_open_now: boolean; zones: { id: string; name: string }[];
+  center_lat: number | null; center_lng: number | null; distance_pricing: boolean;
 }
 export interface BookingOptions { locations: PublicLocation[]; settings: Record<string, unknown> }
 export interface PublicBookingResult { reference: string; tracking_token: string; status: BookingStatus; duplicate: boolean }
@@ -91,6 +107,7 @@ export interface TrackedBooking {
   reference: string; status: BookingStatus; booking_type: BookingType; scheduled_at: string | null; created_at: string;
   customer_name: string; passengers: number; pickup_location: string; pickup_landmark: string | null; destination: string;
   estimated_fare: number | null; confirmed_fare: number | null; estimated_pickup_at: string | null;
+  distance_km: number | null;
   payment_status: PaymentStatus; location: { name: string; code: string; contact_phone: string | null; contact_whatsapp: string | null };
   driver_name: string | null;
   vehicle: { registration: string; make: string; model: string; colour: string | null; category: VehicleCategory } | null;

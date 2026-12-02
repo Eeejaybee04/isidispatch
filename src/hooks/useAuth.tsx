@@ -57,6 +57,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => sub.subscription.unsubscribe();
   }, [load]);
 
+  // Pages that change locations (e.g. depot pins) ask for a refresh.
+  useEffect(() => {
+    const h = () => { supabase.auth.getSession().then(({ data }) => load(data.session)); };
+    window.addEventListener('isd:locations-changed', h);
+    return () => window.removeEventListener('isd:locations-changed', h);
+  }, [load]);
+
   const value = useMemo<AuthState>(() => {
     const role = profile?.is_active ? profile.role : null;
     return {

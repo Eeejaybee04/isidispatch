@@ -11,6 +11,7 @@ import { api, must } from '@/lib/adminApi';
 import { rpc, supabase } from '@/lib/supabase';
 import { LIVE_STATUSES } from '@/lib/constants';
 import { displayPhone, kina, pngDateTime } from '@/lib/format';
+import { navigateUrl } from '@/lib/maps';
 import type { Booking, BookingStatus, DriverAvailability, Vehicle } from '@/lib/types';
 
 const STEP: Partial<Record<BookingStatus, { next: BookingStatus; label: string }>> = {
@@ -124,11 +125,13 @@ export default function DriverHome() {
             <div className="grid grid-cols-2 gap-2 text-sm">
               <Info k="Passenger" v={`${job.customer_name} (${job.passengers})`} />
               <Info k="Confirmed fare" v={<span className="text-lg font-bold">{kina(job.confirmed_fare)}</span>} />
+              {job.distance_km != null && <Info k="Trip distance" v={`${Number(job.distance_km).toFixed(1)} km`} />}
             </div>
             {job.instructions && <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900"><strong>Instructions:</strong> {job.instructions}</p>}
             <div className="flex flex-wrap gap-2">
               {job.customer_phone && job.status !== 'assigned' && <a href={`tel:+${job.customer_phone}`} className="inline-flex h-11 items-center gap-2 rounded-lg bg-gray-100 px-4 text-sm font-semibold"><Phone className="h-4 w-4" /> {displayPhone(job.customer_phone)}</a>}
-              {job.pickup_lat && <a href={`https://maps.google.com/?q=${job.pickup_lat},${job.pickup_lng}`} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center gap-2 rounded-lg bg-gray-100 px-4 text-sm font-semibold"><Navigation className="h-4 w-4" /> Map pin</a>}
+              {job.pickup_lat && <a href={navigateUrl(job.pickup_lat, job.pickup_lng!)} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center gap-2 rounded-lg bg-gray-100 px-4 text-sm font-semibold"><Navigation className="h-4 w-4" /> Navigate to pickup</a>}
+              {job.destination_lat && ['passenger_picked_up', 'driver_arrived'].includes(job.status) && <a href={navigateUrl(job.destination_lat, job.destination_lng!)} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center gap-2 rounded-lg bg-brand-50 px-4 text-sm font-semibold text-brand-800"><Navigation className="h-4 w-4" /> Navigate to destination</a>}
             </div>
 
             {job.status === 'assigned' ? (

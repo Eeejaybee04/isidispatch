@@ -34,5 +34,5 @@ export default defineConfig({
     }),
   ],
   build: { target: 'es2019', sourcemap: false, chunkSizeWarningLimit: 700 },
-  test: { environment: 'node', include: ['src/**/*.test.ts'] },
+  test: { environment: 'node', include: ['src/**/*.test.ts', 'supabase/functions/_shared/*.test.ts'] },
 } as any);

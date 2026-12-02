@@ -34,3 +34,10 @@ enable_confirmations = false
 
 [functions.admin-users]
 verify_jwt = true
+
+[functions.fare-quote]
+verify_jwt = true
+
+# Called by pg_cron with a shared secret; the function authenticates callers itself.
+[functions.fuel-price-sync]
+verify_jwt = false

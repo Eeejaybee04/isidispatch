@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
-  BarChart3, Bell, Building2, CarFront, CircleDollarSign, ClipboardList, LayoutDashboard, LogOut, MapPin,
+  BarChart3, Bell, Building2, CarFront, CircleDollarSign, ClipboardList, Fuel, LayoutDashboard, LogOut, MapPin,
   Menu, Radio, Settings, Tags, UserRound, Users, X,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
@@ -39,7 +39,8 @@ const NAV = [
   { to: '/admin/vehicles', label: 'Vehicles', icon: CarFront },
   { to: '/admin/owners', label: 'Vehicle Owners', icon: Building2, admin: true },
   { to: '/admin/locations', label: 'Locations', icon: MapPin, admin: true },
-  { to: '/admin/fares', label: 'Fare Management', icon: Tags },
+  { to: '/admin/pricing', label: 'Pricing & Fuel', icon: Fuel, admin: true },
+  { to: '/admin/fares', label: 'Fixed Fares', icon: Tags },
   { to: '/admin/payments', label: 'Payments', icon: CircleDollarSign },
   { to: '/admin/reports', label: 'Reports', icon: BarChart3 },
   { to: '/admin/settings', label: 'Settings', icon: Settings, admin: true },
