@@ -6,7 +6,8 @@ import { useAuth } from '@/hooks/useAuth';
 import { useQuery } from '@/hooks/useQuery';
 import { useRealtime } from '@/hooks/useRealtime';
 import { api, BOOKING_SELECT, must, proofUrl, type BookingRow } from '@/lib/adminApi';
-import { supabase } from '@/lib/supabase';
+import { rpc, supabase } from '@/lib/supabase';
+import { FareQuoteCard } from '../FareQuoteCard';
 import { BOOKING_STATUS, PAYMENT_METHODS, SOURCES, VEHICLE_CATEGORIES } from '@/lib/constants';
 import { displayPhone, isoToPngLocalInput, kina, pngDateTime, pngLocalInputToIso, waLink } from '@/lib/format';
 import { siteUrl } from '@/lib/publicApi';
@@ -123,7 +124,7 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string | null
           </Section>
 
           {/* Action panels */}
-          <FarePanel open={panel === 'fare'} onClose={() => setPanel(null)} fare={fare ?? b.estimated_fare} eta={b.estimated_pickup_at}
+          <FarePanel open={panel === 'fare'} onClose={() => setPanel(null)} fare={fare ?? b.estimated_fare} eta={b.estimated_pickup_at} locationId={b.location_id} category={b.vehicle_category}
             onSave={(f, eta) => run(() => api.confirmBooking(b.id, f, eta), 'Fare confirmed')} />
           <AssignPanel open={panel === 'assign'} onClose={() => setPanel(null)} booking={b}
             onAssign={(driver, vehicle, f, eta) => run(() => api.assignBooking(b.id, driver, vehicle, f, eta), 'Driver assigned — driver notified')} />
@@ -195,14 +196,47 @@ const Row = ({ k, children }: { k: string; children: ReactNode }) => (
 );
 const Sub = ({ children }: { children: ReactNode }) => <span className="block text-xs text-gray-500">{children}</span>;
 
-function FarePanel({ open, onClose, fare, eta, onSave }: { open: boolean; onClose: () => void; fare: number | null; eta: string | null; onSave: (f: number, eta: string | null) => void }) {
+function FarePanel({ open, onClose, fare, eta, onSave, locationId, category }: {
+  open: boolean; onClose: () => void; fare: number | null; eta: string | null; onSave: (f: number, eta: string | null) => void;
+  locationId: string; category: string | null;
+}) {
   const [f, setF] = useState(fare != null ? String(fare) : '');
   const [e, setE] = useState(isoToPngLocalInput(eta));
+  const [calc, setCalc] = useState({ km: '', pickupKm: '', returnKm: '', out: false, category: category ?? 'sedan' });
+  const [result, setResult] = useState<FareBreakdown | null>(null);
+  const [calcError, setCalcError] = useState<string | null>(null);
+  async function calculate() {
+    setCalcError(null);
+    try {
+      setResult(await rpc<FareBreakdown>('simulate_fare', { p_location: locationId, p_category: calc.category,
+        p_trip_km: Number(calc.km), p_pickup_deadhead_km: Number(calc.pickupKm || 0), p_return_km: Number(calc.returnKm || 0), p_out_of_town: calc.out }));
+    } catch (x) { setResult(null); setCalcError((x as Error).message); }
+  }
   return (
     <Modal open={open} onClose={onClose} title="Confirm fare"
       footer={<><Button variant="secondary" onClick={onClose}>Close</Button><Button disabled={f === '' || Number(f) < 0} onClick={() => onSave(Number(f), pngLocalInputToIso(e))}>Confirm fare</Button></>}>
       <div className="space-y-3">
-        <Field label="Confirmed fare (K)" required hint="Check the configured fare table; custom quotes are entered here."><Input type="number" min="0" step="0.50" value={f} onChange={(x) => setF(x.target.value)} /></Field>
+        <div className="rounded-xl bg-gray-50 p-3 ring-1 ring-gray-200">
+          <p className="text-sm font-semibold">Calculate by distance</p>
+          <p className="mb-2 text-xs text-gray-500">Uses this month’s fuel price and your pricing settings, capped at the ICCC maximum. Check the km in Google Maps.</p>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Trip distance (km)"><Input type="number" min="0" step="0.1" value={calc.km} onChange={(x) => setCalc({ ...calc, km: x.target.value })} /></Field>
+            <Field label="Vehicle"><Select value={calc.category} onChange={(x) => setCalc({ ...calc, category: x.target.value })}>
+              {Object.entries(VEHICLE_CATEGORIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
+            <Field label="Depot → pickup (km)"><Input type="number" min="0" step="0.1" value={calc.pickupKm} onChange={(x) => setCalc({ ...calc, pickupKm: x.target.value })} /></Field>
+            <Field label="Destination → depot (km)"><Input type="number" min="0" step="0.1" value={calc.returnKm} onChange={(x) => setCalc({ ...calc, returnKm: x.target.value })} /></Field>
+          </div>
+          <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-brand-600" checked={calc.out} onChange={(x) => setCalc({ ...calc, out: x.target.checked })} /> Destination is out of town (charge return to depot)</label>
+          <Button size="sm" variant="secondary" className="mt-2" disabled={!calc.km} onClick={calculate}>Calculate</Button>
+          {calcError && <Alert className="mt-2">{calcError}</Alert>}
+          {result && (
+            <div className="mt-2 space-y-2">
+              <FareQuoteCard quote={result} compact />
+              <Button size="sm" variant="success" onClick={() => setF(String(result.total))}>Use {kina(result.total)}</Button>
+            </div>
+          )}
+        </div>
+        <Field label="Confirmed fare (K)" required hint="Fixed fares from Fixed Fares, the calculator above, or a custom quote."><Input type="number" min="0" step="0.50" value={f} onChange={(x) => setF(x.target.value)} /></Field>
         <Field label="Estimated pickup time (PNG)"><Input type="datetime-local" value={e} onChange={(x) => setE(x.target.value)} /></Field>
       </div>
     </Modal>

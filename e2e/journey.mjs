@@ -222,6 +222,20 @@ try {
     await a.getByText('Completed', { exact: true }).waitFor();
     await shot(a, '15-bookings-board');
   });
+  await check('dispatcher prices an unpriced booking with the distance calculator', async () => {
+    await a.goto(BASE + '/admin/bookings');
+    await a.getByRole('tab', { name: /Table/ }).click();
+    await a.getByRole('cell', { name: /IF-POM-000001/ }).first().click();
+    await a.getByRole('button', { name: 'Confirm fare' }).click();
+    await a.getByLabel('Trip distance (km)').fill('10');
+    await a.getByRole('button', { name: 'Calculate', exact: true }).click();
+    await a.getByRole('button', { name: 'Use K29.00' }).click();
+    await shot(a, '16-fare-calculator');
+    await a.getByRole('dialog').last().getByRole('button', { name: 'Confirm fare' }).click();
+    await a.getByText('Fare confirmed').first().waitFor();
+    await a.getByText('K29.00').first().waitFor();
+    await a.keyboard.press('Escape');
+  });
   await check('dispatcher cannot open admin-only pages', async () => {
     await d.goto(BASE + '/admin/settings');
     await d.getByText('No access').waitFor();
