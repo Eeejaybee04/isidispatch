@@ -20,11 +20,15 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
 
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-  let body: { location_id?: string; pickup?: LatLng; destination?: LatLng; vehicle_category?: string; booking_type?: string };
+  let body: { location_id?: string; pickup?: LatLng; destination?: LatLng; vehicle_category?: string; vehicle_categories?: string[]; booking_type?: string };
   try { body = await req.json(); } catch { return json({ error: 'Invalid request' }, 400); }
   const { location_id, pickup, destination } = body;
   if (!location_id || !isLatLng(pickup) || !isLatLng(destination)) return json({ error: 'Pickup and destination pins are required' }, 400);
-  const category = CATEGORIES.includes(body.vehicle_category ?? '') ? body.vehicle_category : 'sedan';
+  // One quote per requested vehicle type (the ride list), or a single category.
+  const categories = Array.isArray(body.vehicle_categories)
+    ? [...new Set(body.vehicle_categories.filter((c) => CATEGORIES.includes(c)))].slice(0, 6)
+    : [CATEGORIES.includes(body.vehicle_category ?? '') ? body.vehicle_category! : 'sedan'];
+  if (!categories.length) categories.push('sedan');
   const bookingType = body.booking_type === 'scheduled' ? 'scheduled' : 'ride_now';
 
   // Rate limit per IP (protects the Google Maps bill).
@@ -67,12 +71,18 @@ Deno.serve(async (req) => {
     legs = estimatedLegs(pickup, destination, depot, Number(ctx.road_factor));
   }
 
-  const { data: quote, error } = await db.rpc('create_fare_quote', { p: {
-    location_id, vehicle_category: category, booking_type: bookingType,
-    pickup_lat: pickup.lat, pickup_lng: pickup.lng, destination_lat: destination.lat, destination_lng: destination.lng,
-    trip_km: legs.tripKm, trip_minutes: legs.tripMinutes, pickup_deadhead_km: legs.pickupDeadheadKm,
-    return_km: legs.returnKm, distance_source: source, client_ip: ip,
-  } });
-  if (error) return json({ error: error.message }, 400);
-  return json({ ...quote, route_polyline: routePolyline });
+  const quotes = [];
+  for (const category of categories) {
+    const { data: quote, error } = await db.rpc('create_fare_quote', { p: {
+      location_id, vehicle_category: category, booking_type: bookingType,
+      pickup_lat: pickup.lat, pickup_lng: pickup.lng, destination_lat: destination.lat, destination_lng: destination.lng,
+      trip_km: legs.tripKm, trip_minutes: legs.tripMinutes, pickup_deadhead_km: legs.pickupDeadheadKm,
+      return_km: legs.returnKm, distance_source: source, client_ip: ip,
+    } });
+    if (error) return json({ error: error.message }, 400);
+    quotes.push({ ...quote, route_polyline: routePolyline });
+  }
+  // Backwards compatible: a single category returns the quote itself.
+  if (!Array.isArray(body.vehicle_categories)) return json(quotes[0]);
+  return json({ route_polyline: routePolyline, distance_source: source, trip_km: legs.tripKm, trip_minutes: legs.tripMinutes, quotes });
 });

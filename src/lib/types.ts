@@ -100,6 +100,7 @@ export interface PublicLocation {
   contact_whatsapp: string | null; operating_hours: Record<string, { open: string; close: string }>;
   is_open_now: boolean; zones: { id: string; name: string }[];
   center_lat: number | null; center_lng: number | null; distance_pricing: boolean;
+  ride_types?: { category: VehicleCategory; seats: number; vehicles: number }[];
 }
 export interface BookingOptions { locations: PublicLocation[]; settings: Record<string, unknown> }
 export interface PublicBookingResult { reference: string; tracking_token: string; status: BookingStatus; duplicate: boolean }
@@ -112,4 +113,9 @@ export interface TrackedBooking {
   driver_name: string | null;
   vehicle: { registration: string; make: string; model: string; colour: string | null; category: VehicleCategory } | null;
   can_cancel: boolean; timeline: { status: BookingStatus; at: string }[];
+}
+
+export interface RideQuotes {
+  route_polyline: string | null; distance_source: 'google' | 'estimate';
+  trip_km: number; trip_minutes: number | null; quotes: FareQuote[];
 }

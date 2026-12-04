@@ -1,5 +1,5 @@
 import { errorMessage, rpc, supabase } from './supabase';
-import type { BookingOptions, FareQuote, PublicBookingResult, TrackedBooking } from './types';
+import type { BookingOptions, FareQuote, PublicBookingResult, RideQuotes, TrackedBooking } from './types';
 
 const OPTIONS_CACHE = 'isd.options.v1';
 
@@ -17,6 +17,8 @@ export const estimateFare = (location: string, pickupZone: string, destZone: str
     p_location: location, p_pickup_zone: pickupZone, p_dest_zone: destZone, p_category: category || null, p_type: type,
   });
 export const createPublicBooking = (payload: Record<string, unknown>) => rpc<PublicBookingResult>('create_public_booking', { p: payload });
+/** Public booking that also records the customer's payment choice. */
+export const createRideBooking = (payload: Record<string, unknown>) => rpc<PublicBookingResult>('create_public_booking_v2', { p: payload });
 export const getTrackedBooking = (token: string) => rpc<TrackedBooking | null>('get_booking_by_token', { p_token: token });
 export const cancelTrackedBooking = (token: string, reason: string) => rpc('cancel_booking_by_token', { p_token: token, p_reason: reason });
 
@@ -49,4 +51,18 @@ export async function getFareQuote(body: {
     throw new Error(msg);
   }
   return data as FareQuote;
+}
+
+/** Prices for several vehicle types on one road route (one Google lookup). */
+export async function getRideQuotes(body: {
+  location_id: string; pickup: { lat: number; lng: number }; destination: { lat: number; lng: number };
+  vehicle_categories: string[]; booking_type: string;
+}): Promise<RideQuotes> {
+  const { data, error } = await supabase.functions.invoke('fare-quote', { body });
+  if (error) {
+    let msg = errorMessage(error);
+    try { const ctx = (error as { context?: Response }).context; if (ctx) msg = (await ctx.json()).error ?? msg; } catch { /* ignore */ }
+    throw new Error(msg);
+  }
+  return data as RideQuotes;
 }

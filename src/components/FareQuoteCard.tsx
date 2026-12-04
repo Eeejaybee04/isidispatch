@@ -5,10 +5,10 @@ import type { FareBreakdown } from '@/lib/types';
 import { cx } from './ui';
 
 /** Shows an upfront distance-based fare with an expandable, plain-language breakdown. */
-export function FareQuoteCard({ quote, loading, error, compact }: {
-  quote: FareBreakdown | null; loading?: boolean; error?: string | null; compact?: boolean;
+export function FareQuoteCard({ quote, loading, error, compact, defaultOpen }: {
+  quote: FareBreakdown | null; loading?: boolean; error?: string | null; compact?: boolean; defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(defaultOpen));
   if (loading) return <div className="flex items-center gap-2 rounded-xl bg-brand-50 p-4 text-sm text-brand-900 ring-1 ring-brand-100"><Loader2 className="h-4 w-4 animate-spin" /> Calculating your fare…</div>;
   if (error) return <div className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-200">{error}</div>;
   if (!quote) return null;

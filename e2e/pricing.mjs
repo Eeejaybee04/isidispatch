@@ -22,79 +22,90 @@ const session = (id, email) => JSON.stringify({
 const FAKE_GOOGLE = () => {
   const listeners = (o) => { o._l = {}; o.addListener = (ev, fn) => { (o._l[ev] ||= []).push(fn); return { remove() {} }; }; };
   class LatLng { constructor(lat, lng) { this._lat = lat; this._lng = lng; } lat() { return this._lat; } lng() { return this._lng; } }
-  class Map { constructor(el, opts) { listeners(this); this.el = el; this.center = opts.center; window.__fakeMap = this;
-      el.style.background = 'repeating-linear-gradient(45deg,#e5efe9,#e5efe9 12px,#f5f7f6 12px,#f5f7f6 24px)'; }
-    setCenter(c) { this.center = c; } panTo(c) { this.center = c; } fitBounds() {} setZoom() {} }
-  class Marker { constructor(o) { listeners(this); this.pos = o.position; this.title = o.title; this.map = o.map;
-      if (o.map && o.title) { this.dot = document.createElement('div'); this.dot.textContent = o.title === 'Pickup' ? '🟢 A' : o.title === 'Destination' ? '🔴 B' : '⬛';
-        this.dot.style.cssText = 'position:absolute;font:600 13px sans-serif;background:#fff;border-radius:8px;padding:2px 6px;box-shadow:0 1px 3px #0003';
-        this.dot.style.left = o.title === 'Pickup' ? '30%' : '62%'; this.dot.style.top = o.title === 'Pickup' ? '55%' : '30%'; o.map.el.appendChild(this.dot); } }
-    setMap(m) { if (!m && this.dot) this.dot.remove(); } setPosition(p) { this.pos = p; } }
-  class LatLngBounds { extend() {} }
+  class Map { constructor(el, o) { listeners(this); this.el = el; this.c = o.center; this.type = o.mapTypeId; window.__fakeMap = this;
+      el.style.background = 'repeating-linear-gradient(45deg,#3a4a3f,#3a4a3f 12px,#4b5d50 12px,#4b5d50 24px)'; setTimeout(() => this._idle(), 0); }
+    _idle() { (this._l.idle || []).forEach((f) => f()); }
+    getCenter() { return new LatLng(this.c.lat, this.c.lng); }
+    setCenter(c) { this.c = c; setTimeout(() => this._idle(), 0); } panTo(c) { this.c = c; setTimeout(() => this._idle(), 0); }
+    setZoom() {} fitBounds() { setTimeout(() => this._idle(), 0); } setMapTypeId(t) { this.type = t; } }
+  class Marker { constructor(o) { this.o = o; (window.__markers ||= []).push(this); } setMap(m) { if (!m) this.removed = true; } setPosition() {} addListener() {} }
   class Polyline { constructor(o) { this.o = o; (window.__lines ||= []).push(this); } setMap(m) { if (!m) this.removed = true; } }
+  class LatLngBounds { extend() {} }
   class Geocoder { async geocode(req) {
       if (req.location) return { results: [{ types: ['route'], formatted_address: `Pinned street ${req.location.lat.toFixed(3)}, Port Moresby, Papua New Guinea` }] };
       return { results: [{ formatted_address: `${req.address}, Port Moresby, Papua New Guinea`, geometry: { location: new LatLng(-9.47, 147.20) } }] }; } }
   window.google = { maps: { Map, Marker, LatLngBounds, Geocoder, LatLng, Polyline, SymbolPath: { CIRCLE: 0 } } };
-  window.__fakeMapClick = (lat, lng) => window.__fakeMap._l.click.forEach((f) => f({ latLng: new LatLng(lat, lng) }));
+  window.__fakePan = (lat, lng) => window.__fakeMap.panTo({ lat, lng });
 };
 
 let step = 0;
-async function check(name, fn) { step++; try { await fn(); console.log(`ok ${step} - ${name}`); } catch (e) { console.log(`FAIL ${step} - ${name}\n${e.message}`); throw e; } }
+let currentPage = null;
+async function check(name, fn) {
+  step++;
+  try { await fn(); console.log(`ok ${step} - ${name}`); }
+  catch (e) {
+    const alerts = currentPage ? await currentPage.locator('[role=alert]').allTextContents().catch(() => []) : [];
+    console.log(`FAIL ${step} - ${name}\n${e.message}${alerts.length ? `\nOn-screen errors: ${alerts.join(' | ')}` : ''}`);
+    throw e;
+  }
+}
 const shot = (p, n) => p.screenshot({ path: `${OUT}/${n}.png`, fullPage: true });
 const errors = [];
 const browser = await chromium.launch();
 try {
   const ctx = await browser.newContext({ ...devices['Pixel 5'], geolocation: { latitude: -9.4438, longitude: 147.1803 }, permissions: ['geolocation'] });
   await ctx.addInitScript(FAKE_GOOGLE);
-  const c = await ctx.newPage();
+  const c = await ctx.newPage(); currentPage = c;
   c.on('pageerror', (e) => errors.push(e.message));
-  let total;
-  await check('Port Moresby booking shows the map', async () => {
-    await c.goto(BASE + '/book?location=POM');
+  let vanPrice;
+  await check('booking opens a full-screen satellite map at the phone’s location', async () => {
+    await c.goto(BASE + '/book');
     await c.getByTestId('map').waitFor();
-    await c.getByText('Set your pickup and destination on the map').waitFor();
+    await c.getByTestId('center-pin').waitFor();
+    if ((await c.evaluate(() => window.__fakeMap.type)) !== 'hybrid') throw new Error('not satellite');
+    await c.getByTestId('pickup-label').filter({ hasText: 'Pinned street -9.444' }).waitFor();   // GPS position, no tap
   });
-  await check('pickup pins itself from the phone GPS (no tap needed)', async () => {
-    await c.waitForFunction(() => document.querySelector('input[value^="Pinned street -9.444"]'));
+  await check('map / satellite toggle', async () => {
+    await c.getByRole('button', { name: 'Switch to map view' }).click();
+    if ((await c.evaluate(() => window.__fakeMap.type)) !== 'roadmap') throw new Error('toggle failed');
+    await c.getByRole('button', { name: 'Switch to satellite view' }).click();
   });
-  await check('tapping “Where to?” opens a full-screen map to pin the destination', async () => {
-    await c.getByRole('button', { name: /Where to\? Pick on map/ }).click();
-    const dlg = c.getByRole('dialog', { name: 'Choose your destination on the map' });
-    await dlg.waitFor();
-    if (!(await dlg.getByRole('button', { name: 'Confirm destination' }).isDisabled())) throw new Error('confirm enabled before pin');
-    await c.evaluate(() => window.__fakeMapClick(-9.4700, 147.2000));
-    await dlg.getByText(/Pinned street -9\.470/).waitFor();
-    await shot(c, '19-fullscreen-destination');
-    await dlg.getByRole('button', { name: 'Confirm destination' }).click();
-    await dlg.waitFor({ state: 'detached' });
-    await c.waitForFunction(() => document.querySelector('input[value^="Pinned street -9.470"]'));
+  await check('moving the map under the centre pin changes the pickup', async () => {
+    await c.evaluate(() => window.__fakePan(-9.4450, 147.1810));
+    await c.getByTestId('pickup-label').filter({ hasText: 'Pinned street -9.445' }).waitFor();
+    await c.getByLabel('Landmark').fill('Blue gate');
+    await shot(c, '18-pickup-satellite');
   });
-  await check('instant upfront fare with a breakdown, and the road route drawn on the map', async () => {
-    await c.getByTestId('quote-total').waitFor();
-    total = await c.getByTestId('quote-total').textContent();
-    if (!/^K\d+\.00$/.test(total)) throw new Error('unexpected total ' + total);
-    await c.getByRole('button', { name: /How is this calculated/ }).click();
-    await c.getByText('Trip distance').waitFor();
-    await c.getByText(/ICCC petrol price K6\.20/).waitFor();
-    await c.waitForFunction(() => (window.__lines || []).some((l) => !l.removed && l.o.path.length > 2 && l.o.strokeOpacity > 0));
-    await shot(c, '20-map-booking-mobile');
-  });
-  await check('search a destination by name re-prices the trip', async () => {
+  await check('“Where to?” → search or move the map to pin the destination, then confirm', async () => {
+    await c.getByRole('button', { name: 'Where to?' }).click();
     await c.getByLabel('Search destination').fill('Vision City');
     await c.getByRole('button', { name: 'Search', exact: true }).click();
-    await c.getByRole('textbox', { name: 'Destination', exact: true }).and(c.locator('[value^="Vision City"]')).waitFor();
-    await c.getByTestId('quote-total').waitFor();
+    await c.getByTestId('destination-label').filter({ hasText: 'Pinned street -9.470' }).waitFor();
+    await c.evaluate(() => window.__fakePan(-9.4800, 147.2100));
+    await c.getByTestId('destination-label').filter({ hasText: 'Pinned street -9.480' }).waitFor();
+    await shot(c, '19-destination-pin');
+    await c.getByRole('button', { name: 'Confirm destination' }).click();
   });
-  await check('booking with the quote is confirmed at the upfront fare', async () => {
-    total = await c.getByTestId('quote-total').textContent();
+  await check('choose a ride: route drawn and a price for each vehicle type', async () => {
+    await c.getByTestId('price-sedan').waitFor();
+    await c.getByTestId('price-van').waitFor();
+    const sedan = Number((await c.getByTestId('price-sedan').textContent()).replace(/[^\d.]/g, ''));
+    vanPrice = await c.getByTestId('price-van').textContent();
+    if (!(Number(vanPrice.replace(/[^\d.]/g, '')) > sedan)) throw new Error(`van (${vanPrice}) should cost more than sedan (${sedan}) — more fuel`);
+    await c.waitForFunction(() => (window.__lines || []).some((l) => !l.removed && l.o.path.length > 2));
+    await c.getByRole('radio', { name: /Van/ }).click();
+    await c.getByRole('button', { name: 'How is this price calculated?' }).click();
+    await c.getByText(/ICCC diesel price/).waitFor();
+    await shot(c, '20-choose-ride');
+  });
+  await check('confirm request books the van at its upfront fare with the payment choice', async () => {
+    await c.getByLabel('Payment method').selectOption('bsp_pay');
     await c.getByLabel('Your name').fill('Map Customer');
     await c.getByLabel('Mobile number').fill('7333 1111');
-    await c.getByRole('button', { name: 'Book my ride' }).click();
+    await c.getByRole('button', { name: /Confirm request/ }).click();
     await c.getByText('Booking received').waitFor();
-    await c.getByText('Confirmed', { exact: true }).first().waitFor();
     await c.getByText('Confirmed fare').waitFor();
-    await c.getByText(total).first().waitFor();
+    await c.getByText(vanPrice).first().waitFor();
     await shot(c, '21-map-confirmation-mobile');
   });
 
@@ -125,7 +136,7 @@ try {
     await a.goto(BASE + '/admin/bookings');
     await a.getByRole('cell', { name: /IF-POM-/ }).first().click();
     await a.getByText('Fare basis').waitFor();
-    await a.getByText(/Map distance .* km · petrol K6\.20\/L/).waitFor();
+    await a.getByText(/Map distance .* km · diesel K6\.69\/L/).waitFor();
   });
   if (errors.length) throw new Error('page errors: ' + errors.join(' | '));
 } finally { await browser.close(); }

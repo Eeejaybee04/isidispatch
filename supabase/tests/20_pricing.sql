@@ -168,3 +168,15 @@ select test.ok((select role = 'driver' and is_active from public.profiles p join
 update public.profiles set role = 'dispatcher' where id = (select id from auth.users where email = 'late-role@demo.test');
 update auth.users set raw_app_meta_data = raw_app_meta_data || '{"role":"driver","x":1}' where email = 'late-role@demo.test';
 select test.ok((select role = 'dispatcher' from public.profiles p join auth.users u on u.id = p.id where u.email = 'late-role@demo.test'), 'later metadata never overrides an admin-set role');
+
+-- Ride types offered per location + payment method on public bookings
+select test.anon('203.0.113.90');
+select test.ok((select (l -> 'ride_types') @> '[{"category":"sedan"}]'::jsonb and (l -> 'ride_types') @> '[{"category":"van","seats":12}]'::jsonb
+                from jsonb_array_elements(public.get_booking_options() -> 'locations') l where l ->> 'code' = 'POM'),
+  'booking options list the vehicle types Port Moresby runs (sedan, van 12 seats)');
+select public.create_public_booking_v2(jsonb_build_object('location_id', :'wwk', 'customer_name', 'Pay Method', 'customer_phone', '72229999',
+  'pickup_location', 'Pinned pickup', 'destination', 'Pinned destination', 'payment_method', 'bsp_pay')) as pm \gset
+select test.fails(format($$select public.create_public_booking_v2(jsonb_build_object('location_id', %L, 'customer_name', 'X', 'customer_phone', '72229998', 'pickup_location', 'aa', 'destination', 'bb', 'payment_method', 'bitcoin'))$$, :'wwk'),
+  'Unknown payment method', 'unknown payment methods are rejected');
+reset role;
+select test.ok((select intended_payment_method = 'bsp_pay' from public.bookings where reference = :'pm'::jsonb ->> 'reference'), 'customer payment choice is stored on the booking');
