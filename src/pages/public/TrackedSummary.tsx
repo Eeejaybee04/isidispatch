@@ -1,7 +1,8 @@
 import { Check, MessageCircle, Phone } from 'lucide-react';
 import { Card, PaymentBadge, StatusBadge, cx } from '@/components/ui';
 import { BOOKING_STATUS, CUSTOMER_STEPS, VEHICLE_CATEGORIES } from '@/lib/constants';
-import { displayPhone, kina, pngDateTime, waLink } from '@/lib/format';
+import { displayPhone, pgk, pngDateTime, waLink } from '@/lib/format';
+import { PaymentInstructions } from '@/components/PaymentInstructions';
 import type { TrackedBooking } from '@/lib/types';
 import { siteUrl } from '@/lib/publicApi';
 
@@ -49,7 +50,7 @@ export function TrackedSummary({ b, token }: { b: TrackedBooking; token: string 
             ...(b.distance_km != null ? [['Distance', `${Number(b.distance_km).toFixed(1)} km`]] : []),
             ['When', b.booking_type === 'scheduled' ? pngDateTime(b.scheduled_at) : 'Ride now'],
             ['Passengers', b.passengers],
-            [b.confirmed_fare != null ? 'Confirmed fare' : 'Estimated fare', fare != null ? kina(fare) : 'Dispatch will confirm'],
+            [b.confirmed_fare != null ? 'Confirmed fare' : 'Estimated fare', fare != null ? pgk(fare) : 'Dispatch will confirm'],
             ...(b.estimated_pickup_at ? [['Estimated pickup', pngDateTime(b.estimated_pickup_at)]] : []),
             ...(b.driver_name ? [['Driver', b.driver_name]] : []),
             ...(b.vehicle ? [['Vehicle', <>
@@ -61,6 +62,11 @@ export function TrackedSummary({ b, token }: { b: TrackedBooking; token: string 
           ))}
         </dl>
       </Card>
+
+      {b.status !== 'cancelled' && b.payment_status !== 'paid' && (
+        <PaymentInstructions method={b.payment_method} reference={b.reference}
+          amountDue={fare != null ? Number(fare) - Number(b.amount_paid ?? 0) : null} />
+      )}
 
       <div className="grid gap-3 sm:grid-cols-2">
         <a href={waLink(null, shareText(b, token))} target="_blank" rel="noreferrer"

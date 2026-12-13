@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Banknote, CalendarClock, Car, CarFront, ChevronDown, Loader2, Minus, NotebookPen, Plus, Search, Truck, Users, X } from 'lucide-react';
 import { RideMap } from '@/components/ride/RideMap';
 import { FareQuoteCard } from '@/components/FareQuoteCard';
@@ -9,15 +9,15 @@ import { useOnline } from '@/hooks/useOnline';
 import { describePin, haversineKm, loadGoogleMaps, searchPlace, type LatLng } from '@/lib/maps';
 import { createRideBooking, getRideQuotes, rememberBooking } from '@/lib/publicApi';
 import { decodePolyline } from '@/lib/polyline';
-import { kina, normalizePhone, pngLocalToIso, pngToday, uuid } from '@/lib/format';
-import { PAYMENT_METHODS, VEHICLE_CATEGORIES } from '@/lib/constants';
+import { normalizePhone, pgk, pngLocalToIso, pngToday, uuid } from '@/lib/format';
+import { PAYMENT_ICONS } from '@/components/PaymentInstructions';
+import { CUSTOMER_PAYMENTS, PAYMENT_METHODS, VEHICLE_CATEGORIES } from '@/lib/constants';
 import type { BookingOptions, FareQuote, PaymentMethod, PublicLocation, RideQuotes, VehicleCategory } from '@/lib/types';
 
 type Step = 'pickup' | 'destination' | 'ride';
 interface Place { pos: LatLng; label: string }
 const CUSTOMER_KEY = 'isd.customer.v1';
 const RIDE_ICONS: Record<string, typeof Car> = { sedan: Car, suv: CarFront, ute: Truck, van: Users, minibus: Users, other: Car };
-const RIDE_PAYMENTS: PaymentMethod[] = ['cash', 'bsp_pay', 'eftpos', 'bank_transfer'];
 
 function savedCustomer(): { name: string; phone: string } {
   try { return { name: '', phone: '', ...JSON.parse(localStorage.getItem(CUSTOMER_KEY) || '{}') }; } catch { return { name: '', phone: '' }; }
@@ -27,11 +27,16 @@ function savedCustomer(): { name: string; phone: string } {
 export default function RideFlow({ options }: { options: BookingOptions }) {
   const navigate = useNavigate();
   const online = useOnline();
+  // Started from the homepage booking box? (pickup from GPS, open the destination map)
+  // Read once, then clear it so a page refresh starts a fresh booking rather than reusing an old pickup.
+  const routerLocation = useLocation();
+  const [start] = useState(() => (routerLocation.state ?? {}) as { pickup?: Place; locationId?: string; scheduled?: boolean });
+  useEffect(() => { if (routerLocation.state) navigate(routerLocation.pathname, { replace: true, state: null }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const locations = useMemo(() => options.locations.filter((l) => l.distance_pricing && l.center_lat != null), [options]);
-  const [loc, setLoc] = useState<PublicLocation>(locations[0]);
+  const [loc, setLoc] = useState<PublicLocation>(locations.find((l) => l.id === start.locationId) ?? locations[0]);
   const locCenter = { lat: Number(loc.center_lat), lng: Number(loc.center_lng) };
 
-  const [step, setStep] = useState<Step>('pickup');
+  const [step, setStep] = useState<Step>(start.pickup ? 'destination' : 'pickup');
   const [center, setCenter] = useState<LatLng | null>(null);
   const [centerLabel, setCenterLabel] = useState('');
   const [labelLoading, setLabelLoading] = useState(false);
@@ -39,7 +44,7 @@ export default function RideFlow({ options }: { options: BookingOptions }) {
   const [me, setMe] = useState<LatLng | null>(null);
   const [locating, setLocating] = useState(false);
   const [gpsNote, setGpsNote] = useState<string | null>(null);
-  const [pickup, setPickup] = useState<Place | null>(null);
+  const [pickup, setPickup] = useState<Place | null>(start.pickup ?? null);
   const [destination, setDestination] = useState<Place | null>(null);
   const [landmark, setLandmark] = useState('');
   const [query, setQuery] = useState('');
@@ -50,12 +55,12 @@ export default function RideFlow({ options }: { options: BookingOptions }) {
   const [ridesLoading, setRidesLoading] = useState(false);
   const [ridesError, setRidesError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<VehicleCategory | null>(null);
-  const [payment, setPayment] = useState<PaymentMethod>('cash');
+  const [payment, setPayment] = useState<PaymentMethod>('card');
   const [notes, setNotes] = useState('');
   const [showNotes, setShowNotes] = useState(false);
   const [forOther, setForOther] = useState(false);
   const [other, setOther] = useState({ name: '', phone: '' });
-  const [scheduled, setScheduled] = useState(false);
+  const [scheduled, setScheduled] = useState(Boolean(start.scheduled));
   const [date, setDate] = useState(pngToday());
   const [time, setTime] = useState('');
   const [passengers, setPassengers] = useState(1);
@@ -77,7 +82,8 @@ export default function RideFlow({ options }: { options: BookingOptions }) {
       if (first) {
         const nearest = [...locations].sort((a, b) => haversineKm(pos, { lat: Number(a.center_lat), lng: Number(a.center_lng) })
           - haversineKm(pos, { lat: Number(b.center_lat), lng: Number(b.center_lng) }))[0];
-        if (nearest && haversineKm(pos, { lat: Number(nearest.center_lat), lng: Number(nearest.center_lng) }) < 150) setLoc(nearest);
+        if (nearest && !start.locationId && haversineKm(pos, { lat: Number(nearest.center_lat), lng: Number(nearest.center_lng) }) < 150) setLoc(nearest);
+        if (start.pickup) return; // keep the map on the destination search
       }
       setFocus({ pos, zoom: 17, key: Date.now() });
     }, () => {
@@ -86,6 +92,15 @@ export default function RideFlow({ options }: { options: BookingOptions }) {
     }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
   }
   useEffect(() => { locate(true); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+
+  // A pickup handed over from the homepage is labelled "Current location" — look up its address for the driver.
+  useEffect(() => {
+    if (!pickup || pickup.label !== 'Current location') return;
+    let cancelled = false;
+    loadGoogleMaps().then((google) => describePin(google, pickup.pos))
+      .then((label) => { if (!cancelled) setPickup((p) => (p ? { ...p, label } : p)); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [pickup?.label]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Address under the centre pin (after the map stops moving)
   useEffect(() => {
@@ -221,7 +236,7 @@ export default function RideFlow({ options }: { options: BookingOptions }) {
 
       {/* Map */}
       <div className="relative min-h-0 flex-1">
-        <RideMap initialCenter={locCenter} focus={focus} centerPin={pinFor} pinLabel={pinFor ? pinLabel : undefined}
+        <RideMap initialCenter={start.pickup?.pos ?? locCenter} focus={focus} centerPin={pinFor} pinLabel={pinFor ? pinLabel : undefined}
           onCenterChange={(p) => { if (step !== 'ride') setCenter(p); }}
           pickup={pickup?.pos} destination={step === 'ride' ? destination?.pos : null}
           route={step === 'ride' ? route : null} myLocation={me} onLocate={() => locate()} locating={locating} />
@@ -283,7 +298,7 @@ export default function RideFlow({ options }: { options: BookingOptions }) {
                             <span className="block font-semibold">IsiFleets {VEHICLE_CATEGORIES[q.vehicle_category as VehicleCategory]}</span>
                             <span className="block text-xs text-gray-500"><Users className="mr-1 inline h-3 w-3" />{t?.seats ?? 4} seats{q.capped ? ' · ICCC max fare' : ''}</span>
                           </span>
-                          <span className="text-lg font-bold tabular-nums" data-testid={`price-${q.vehicle_category}`}>{kina(q.total)}</span>
+                          <span className="text-lg font-bold tabular-nums" data-testid={`price-${q.vehicle_category}`}>{pgk(q.total)}</span>
                         </button>
                       </li>
                     );
@@ -298,14 +313,20 @@ export default function RideFlow({ options }: { options: BookingOptions }) {
 
                 {/* Options row */}
                 <div className="divide-y divide-gray-100 rounded-xl ring-1 ring-gray-200">
-                  <label className="flex items-center gap-3 px-3 py-2">
-                    <Banknote className="h-5 w-5 text-emerald-700" />
-                    <span className="flex-1 text-sm font-medium">Payment</span>
-                    <select value={payment} onChange={(e) => setPayment(e.target.value as PaymentMethod)} aria-label="Payment method"
-                      className="rounded-lg border-0 bg-gray-100 py-1.5 pl-2 pr-8 text-sm font-semibold">
-                      {RIDE_PAYMENTS.map((m) => <option key={m} value={m}>{PAYMENT_METHODS[m]}</option>)}
-                    </select>
-                  </label>
+                  <div className="px-3 py-2">
+                    <p className="mb-2 flex items-center gap-2 text-sm font-medium"><Banknote className="h-5 w-5 text-emerald-700" /> Payment</p>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Payment method">
+                      {CUSTOMER_PAYMENTS.map((m) => {
+                        const PIcon = PAYMENT_ICONS[m] ?? Banknote; const on = payment === m;
+                        return (
+                          <button key={m} type="button" role="radio" aria-checked={on} onClick={() => setPayment(m)}
+                            className={cx('flex items-center gap-2 rounded-lg px-2 py-2 text-left text-xs font-semibold ring-2', on ? 'bg-gray-50 ring-gray-900' : 'ring-gray-100')}>
+                            <PIcon className="h-4 w-4 shrink-0" />{PAYMENT_METHODS[m]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                   <div className="flex items-center gap-3 px-3 py-2">
                     <Users className="h-5 w-5 text-gray-600" /><span className="flex-1 text-sm font-medium">Passengers</span>
                     <button type="button" aria-label="Fewer passengers" disabled={passengers <= 1} onClick={() => setPassengers((n) => n - 1)} className="rounded-lg bg-gray-100 p-1.5 disabled:opacity-40"><Minus className="h-4 w-4" /></button>
@@ -345,7 +366,7 @@ export default function RideFlow({ options }: { options: BookingOptions }) {
                 {error && <Alert>{error}</Alert>}
                 <div className="flex gap-2">
                   <Button size="xl" className="flex-1" loading={submitting} disabled={!quote || !online} onClick={confirmRequest}>
-                    {online ? <>Confirm request{quote ? ` · ${kina(quote.total)}` : ''}</> : 'Waiting for connection…'}
+                    {online ? <>Confirm request{quote ? ` · ${pgk(quote.total)}` : ''}</> : 'Waiting for connection…'}
                   </Button>
                   <button type="button" onClick={() => setScheduled((v) => !v)} aria-pressed={scheduled} aria-label={scheduled ? 'Ride now instead' : 'Schedule for later'}
                     className={cx('flex h-14 w-14 shrink-0 items-center justify-center rounded-xl ring-2', scheduled ? 'bg-gray-900 text-white ring-gray-900' : 'bg-white text-gray-900 ring-gray-900')}>

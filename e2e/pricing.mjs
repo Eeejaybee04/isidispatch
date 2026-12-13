@@ -58,6 +58,17 @@ try {
   const c = await ctx.newPage(); currentPage = c;
   c.on('pageerror', (e) => errors.push(e.message));
   let vanPrice;
+  await check('homepage: current location → See prices opens the satellite map at the drop-off step', async () => {
+    await c.goto(BASE + '/');
+    await c.getByRole('button', { name: /Use my current location/ }).click();
+    await c.getByText('Current location', { exact: true }).waitFor();
+    await shot(c, '17-homepage-mobile');
+    await c.getByRole('button', { name: /See prices/ }).click();
+    await c.getByText('Where to?', { exact: true }).waitFor();                      // destination step, pickup already set
+    await c.getByTestId('destination-label').waitFor();
+    await c.getByRole('button', { name: 'Back' }).click();                           // back to pickup shows the GPS address
+    await c.getByTestId('pickup-label').filter({ hasText: 'Pinned street -9.444' }).waitFor();
+  });
   await check('booking opens a full-screen satellite map at the phone’s location', async () => {
     await c.goto(BASE + '/book');
     await c.getByTestId('map').waitFor();
@@ -98,14 +109,17 @@ try {
     await c.getByText(/ICCC diesel price/).waitFor();
     await shot(c, '20-choose-ride');
   });
-  await check('confirm request books the van at its upfront fare with the payment choice', async () => {
-    await c.getByLabel('Payment method').selectOption('bsp_pay');
+  await check('confirm request books the van at its upfront fare; Visa first in payment order; Kina QR instructions shown', async () => {
+    const methods = await c.getByRole('radiogroup', { name: 'Payment method' }).getByRole('radio').allTextContents();
+    if (methods.join('|') !== 'Visa / Mastercard|Mobile / internet banking|Kina Bank QR|BSP payment link|Cash') throw new Error('payment order: ' + methods.join('|'));
+    await c.getByRole('radio', { name: 'Kina Bank QR' }).click();
     await c.getByLabel('Your name').fill('Map Customer');
     await c.getByLabel('Mobile number').fill('7333 1111');
     await c.getByRole('button', { name: /Confirm request/ }).click();
     await c.getByText('Booking received').waitFor();
     await c.getByText('Confirmed fare').waitFor();
     await c.getByText(vanPrice).first().waitFor();
+    await c.getByTestId('payment-instructions').getByText('Paying by Kina Bank QR').waitFor();
     await shot(c, '21-map-confirmation-mobile');
   });
 
@@ -122,7 +136,7 @@ try {
   });
   await check('fare calculator: 10 km sedan = K29', async () => {
     await a.getByRole('button', { name: 'Calculate', exact: true }).click();
-    await a.getByTestId('quote-total').filter({ hasText: 'K29.00' }).waitFor();
+    await a.getByTestId('quote-total').filter({ hasText: 'PGK 29.00' }).waitFor();
     await shot(a, '22-pricing-admin');
   });
   await check('admin publishes new pricing and the calculator uses it', async () => {
@@ -130,7 +144,7 @@ try {
     await a.getByRole('button', { name: 'Publish new pricing' }).click();
     await a.getByText(/New pricing published/).waitFor();
     await a.getByRole('button', { name: 'Calculate', exact: true }).click();
-    await a.getByTestId('quote-total').filter({ hasText: 'K31.00' }).waitFor();
+    await a.getByTestId('quote-total').filter({ hasText: 'PGK 31.00' }).waitFor();
   });
   await check('booking drawer shows the fare basis', async () => {
     await a.goto(BASE + '/admin/bookings');

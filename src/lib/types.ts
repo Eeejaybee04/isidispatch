@@ -3,7 +3,7 @@ export type BookingStatus =
   | 'pending' | 'confirmed' | 'assigned' | 'accepted' | 'driver_en_route'
   | 'driver_arrived' | 'passenger_picked_up' | 'trip_completed' | 'cancelled';
 export type PaymentStatus = 'unpaid' | 'awaiting_verification' | 'partially_paid' | 'paid' | 'refunded';
-export type PaymentMethod = 'cash' | 'bank_transfer' | 'bsp_pay' | 'eftpos' | 'corporate_account' | 'other';
+export type PaymentMethod = 'card' | 'mobile_banking' | 'kina_qr' | 'bsp_pay_link' | 'cash' | 'bank_transfer' | 'bsp_pay' | 'eftpos' | 'corporate_account' | 'other';
 export type BookingSource = 'website' | 'phone' | 'whatsapp' | 'facebook' | 'walk_in' | 'corporate';
 export type BookingType = 'ride_now' | 'scheduled';
 export type DriverAvailability = 'available' | 'busy' | 'on_trip' | 'offline';
@@ -101,6 +101,7 @@ export interface PublicLocation {
   is_open_now: boolean; zones: { id: string; name: string }[];
   center_lat: number | null; center_lng: number | null; distance_pricing: boolean;
   ride_types?: { category: VehicleCategory; seats: number; vehicles: number }[];
+  fuel?: { petrol: number | null; diesel: number | null; effective_from: string | null };
 }
 export interface BookingOptions { locations: PublicLocation[]; settings: Record<string, unknown> }
 export interface PublicBookingResult { reference: string; tracking_token: string; status: BookingStatus; duplicate: boolean }
@@ -108,7 +109,7 @@ export interface TrackedBooking {
   reference: string; status: BookingStatus; booking_type: BookingType; scheduled_at: string | null; created_at: string;
   customer_name: string; passengers: number; pickup_location: string; pickup_landmark: string | null; destination: string;
   estimated_fare: number | null; confirmed_fare: number | null; estimated_pickup_at: string | null;
-  distance_km: number | null;
+  distance_km: number | null; payment_method: PaymentMethod | null; amount_paid: number;
   payment_status: PaymentStatus; location: { name: string; code: string; contact_phone: string | null; contact_whatsapp: string | null };
   driver_name: string | null;
   vehicle: { registration: string; make: string; model: string; colour: string | null; category: VehicleCategory } | null;

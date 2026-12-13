@@ -5,7 +5,7 @@ import { Alert, Button, Field, Input, Select, Textarea, cx } from '@/components/
 import { useQuery } from '@/hooks/useQuery';
 import { useOnline } from '@/hooks/useOnline';
 import { cachedBookingOptions, createPublicBooking, estimateFare, getBookingOptions, rememberBooking } from '@/lib/publicApi';
-import { kina, normalizePhone, pngLocalToIso, pngToday, uuid } from '@/lib/format';
+import { normalizePhone, pgk, pngLocalToIso, pngToday, uuid } from '@/lib/format';
 import { VEHICLE_CATEGORIES } from '@/lib/constants';
 import type { BookingType } from '@/lib/types';
 
@@ -274,7 +274,7 @@ export default function ClassicBooking() {
             <Car className="mt-0.5 h-4 w-4 shrink-0" />
             <p>
             {estimate?.amount != null
-              ? <>Estimated fare: <strong>{kina(estimate.amount)}</strong> — dispatch confirms the final fare.</>
+              ? <>Estimated fare: <strong>{pgk(estimate.amount)}</strong> — dispatch confirms the final fare.</>
               : estimate?.is_custom || (d.pickup_zone_id && d.destination_zone_id)
                 ? <>This trip needs a custom quote. Dispatch will confirm the fare before your ride.</>
                 : <>Dispatch will confirm your fare and driver after you book.</>}

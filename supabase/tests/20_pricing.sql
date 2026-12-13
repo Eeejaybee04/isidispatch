@@ -30,16 +30,17 @@ select test.ok((public.compute_fare(:'pom', 'sedan', 10, null, 0, 0, false) ->> 
   'compute_fare: 10 km in town = K29');
 select test.ok((public.compute_fare(:'pom', 'sedan', 10, null, 0, 0, false) -> 'fuel' ->> 'price_per_litre')::numeric = 6.196,
   'compute_fare uses the current ICCC petrol price');
--- 40 km out of town, 12 km from depot to pickup, 30 km back to depot:
---   billable deadhead 7 + 30 = 37 km × 1.69568 = 62.74016; trip 67.8272
---   sub 135.56736; ×1.1 = 149.124096; ×1.2 = 178.9489152 → K179 (cap 273)
-select test.ok((public.compute_fare(:'pom', 'sedan', 40, null, 12, 30, true) ->> 'total')::numeric = 179,
-  'compute_fare: depot travel + out-of-town return charged = K179');
+-- 40 km out of town, 12 km depot→pickup (NOT charged by default — the commute
+-- share covers it), 30 km back to depot (charged for out-of-town trips):
+--   return 30 × 1.69568 = 50.8704; trip 67.8272; sub 123.6976
+--   ×1.1 = 136.06736; ×1.2 = 163.280832 → K164 (cap 273)
+select test.ok((public.compute_fare(:'pom', 'sedan', 40, null, 12, 30, true) ->> 'total')::numeric = 164,
+  'compute_fare: out-of-town return charged, depot→pickup not charged by default = K164');
 select test.ok((public.compute_fare(:'pom', 'sedan', 40, null, 12, 30, false) ->> 'total')::numeric < 179,
   'return trip not charged when destination is inside the city');
--- Regulated cap: 2 km trip with 100 km of depot travel → capped at 5 + 6.70×2 = K18.40
+-- Regulated cap: 2 km trip with a 100 km out-of-town return → capped at 5 + 6.70×2 = K18.40
 select test.ok((select (j ->> 'total')::numeric = 18.40 and (j ->> 'capped')::boolean
-                from (select public.compute_fare(:'pom', 'sedan', 2, null, 100, 0, false) j) x),
+                from (select public.compute_fare(:'pom', 'sedan', 2, null, 0, 100, true) j) x),
   'fare never exceeds the ICCC maximum taxi fare (K18.40 for 2 km)');
 -- Minimum fare K10 vs cap for 0.5 km (5 + 3.35 = 8.35): cap wins
 select test.ok((public.compute_fare(:'pom', 'sedan', 0.5, null, 0, 0, false) ->> 'total')::numeric = 8.35,
@@ -63,7 +64,7 @@ select test.service();
 select public.create_fare_quote(jsonb_build_object('location_id', :'pom', 'vehicle_category', 'sedan',
   'pickup_lat', -9.4438, 'pickup_lng', 147.1803, 'destination_lat', -9.40, 'destination_lng', 146.78,
   'trip_km', 40, 'trip_minutes', 55, 'pickup_deadhead_km', 12, 'return_km', 30, 'distance_source', 'google')) as q1 \gset
-select test.ok((:'q1'::jsonb ->> 'total')::numeric = 179 and (:'q1'::jsonb ->> 'out_of_town')::boolean, 'quote detects out-of-town destination and prices K179');
+select test.ok((:'q1'::jsonb ->> 'total')::numeric = 164 and (:'q1'::jsonb ->> 'out_of_town')::boolean, 'quote detects out-of-town destination and prices K164');
 select public.create_fare_quote(jsonb_build_object('location_id', :'pom', 'vehicle_category', 'sedan',
   'pickup_lat', -9.4438, 'pickup_lng', 147.1803, 'destination_lat', -9.47, 'destination_lng', 147.20,
   'trip_km', 10, 'distance_source', 'estimate')) as q2 \gset
@@ -79,7 +80,7 @@ select public.create_public_booking(jsonb_build_object('location_id', :'pom', 'c
   'customer_phone', '72220001', 'pickup_location', 'Pinned pickup', 'pickup_lat', -9.4438, 'pickup_lng', 147.1803,
   'destination', 'Out of town', 'fare_quote_id', :'q1'::jsonb ->> 'quote_id')) as mb \gset
 select test.ok((:'mb'::jsonb ->> 'status') = 'confirmed', 'map quote booking is confirmed with an upfront fare');
-select test.ok((public.get_booking_by_token(:'mb'::jsonb ->> 'tracking_token') ->> 'confirmed_fare')::numeric = 179, 'customer sees the upfront fare K179');
+select test.ok((public.get_booking_by_token(:'mb'::jsonb ->> 'tracking_token') ->> 'confirmed_fare')::numeric = 164, 'customer sees the upfront fare K164');
 select test.fails(format($$select public.create_public_booking(jsonb_build_object('location_id', %L, 'customer_name', 'Reuse', 'customer_phone', '72220002', 'pickup_location', 'x pickup', 'destination', 'y dest', 'fare_quote_id', %L))$$, :'pom', :'q1'::jsonb ->> 'quote_id'),
   'already used', 'a quote cannot be used twice');
 select test.fails(format($$select public.create_public_booking(jsonb_build_object('location_id', %L, 'customer_name', 'Wrong', 'customer_phone', '72220003', 'pickup_location', 'x pickup', 'destination', 'y dest', 'fare_quote_id', %L))$$, :'wwk', :'q2'::jsonb ->> 'quote_id'),
@@ -180,3 +181,42 @@ select test.fails(format($$select public.create_public_booking_v2(jsonb_build_ob
   'Unknown payment method', 'unknown payment methods are rejected');
 reset role;
 select test.ok((select intended_payment_method = 'bsp_pay' from public.bookings where reference = :'pm'::jsonb ->> 'reference'), 'customer payment choice is stored on the booking');
+
+-- ---------------------------------------------------------------- commute share (depot ⇄ city)
+reset role;
+-- Depot ~12.4 km (straight line) from the POM centre.
+update public.locations set depot_name = 'Test depot', depot_lat = -9.3600, depot_lng = 147.1000 where code = 'POM';
+select test.login('admin@demo.test');
+insert into public.pricing_rules(location_id, flag_fall, running_cost_per_km, minimum_fare, city_radius_km, consumption, fuel_types,
+  apply_regulated_cap, cap_flag_fall, cap_per_km, commute_round_trip_km, commute_trips_per_day, created_by)
+select :'pom', 5, 1.20, 10, 25, consumption, fuel_types, true, 5, 6.7, 40, 10, auth.uid()
+from public.pricing_rules where location_id = :'pom' order by effective_from desc limit 1;
+-- 10 km, commute 40 km round trip / 10 trips = 4 km × cost/km (petrol now 6.50 from the sync test: fuel/km 0.52, cost/km 1.72)
+--   commute share 6.88; trip 17.20; flag-fall 5 → 29.08 (this test rule has no contingency/margin) → K30
+select test.ok((select (j ->> 'total')::numeric = 30 and (select (l ->> 'amount')::numeric from jsonb_array_elements(j -> 'lines') l where l ->> 'key' = 'commute') = 6.88
+                from (select public.simulate_fare(:'pom', 'sedan', 10, 0, 0, false) j) x),
+  'commute share: 40 km round trip spread over 10 trips adds K6.88 to a 10 km fare (K30)');
+insert into public.pricing_rules(location_id, flag_fall, running_cost_per_km, minimum_fare, city_radius_km, consumption, fuel_types,
+  apply_regulated_cap, cap_flag_fall, cap_per_km, commute_trips_per_day, created_by)
+select :'pom', 5, 1.20, 10, 25, consumption, fuel_types, true, 5, 6.7, 10, auth.uid()
+from public.pricing_rules where location_id = :'pom' order by effective_from desc limit 1;
+select test.ok((public.simulate_fare(:'pom', 'sedan', 10, 0, 0, false) ->> 'commute_km')::numeric
+  = round(2 * public.haversine_km(-9.36, 147.10, -9.4438, 147.1803) * 1.4, 2),
+  'commute round trip is worked out automatically from the depot pin when not set');
+insert into public.pricing_rules(location_id, flag_fall, running_cost_per_km, minimum_fare, city_radius_km, free_pickup_km, consumption, fuel_types,
+  apply_regulated_cap, cap_flag_fall, cap_per_km, commute_round_trip_km, charge_pickup_from_depot, created_by)
+select :'pom', 5, 1.20, 10, 25, 5, consumption, fuel_types, true, 5, 6.7, 0, true, auth.uid()
+from public.pricing_rules where location_id = :'pom' order by effective_from desc limit 1;
+select test.ok((public.simulate_fare(:'pom', 'sedan', 10, 12, 0, false) ->> 'billable_pickup_km')::numeric = 7,
+  'charging depot → pickup per trip can still be switched on (12 km − 5 free = 7 km)');
+reset role;
+update public.locations set depot_name = null, depot_lat = null, depot_lng = null where code = 'POM';
+
+-- New payment methods and public fuel prices
+select test.anon('203.0.113.91');
+select test.ok((select (l -> 'fuel' ->> 'petrol')::numeric > 0 from jsonb_array_elements(public.get_booking_options() -> 'locations') l where l ->> 'code' = 'WWK'),
+  'booking options show this month''s fuel price');
+select public.create_public_booking_v2(jsonb_build_object('location_id', :'wwk', 'customer_name', 'Kina QR', 'customer_phone', '72229997',
+  'pickup_location', 'Pinned pickup', 'destination', 'Pinned destination', 'payment_method', 'kina_qr')) as kq \gset
+select test.ok((public.get_booking_by_token(:'kq'::jsonb ->> 'tracking_token') ->> 'payment_method') = 'kina_qr', 'Kina Bank QR choice is stored and shown on tracking');
+reset role;

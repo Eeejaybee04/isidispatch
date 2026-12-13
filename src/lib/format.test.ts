@@ -44,3 +44,12 @@ describe('login redirect safety', () => {
     expect(safeNext(null)).toBeNull();
   });
 });
+
+import { pgk } from './format';
+describe('pgk', () => {
+  it('formats customer prices in PNG Kina', () => {
+    expect(pgk(25)).toBe('PGK 25.00');
+    expect(pgk(1500.5)).toBe('PGK 1,500.50');
+    expect(pgk(null)).toBe('—');
+  });
+});

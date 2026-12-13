@@ -15,6 +15,12 @@ const dtf = new Intl.DateTimeFormat('en-GB', {
 const df = new Intl.DateTimeFormat('en-GB', { timeZone: PNG_TZ, day: '2-digit', month: 'short', year: 'numeric' });
 const tf = new Intl.DateTimeFormat('en-GB', { timeZone: PNG_TZ, hour: '2-digit', minute: '2-digit', hour12: false });
 
+/** Customer-facing price in PNG Kina, e.g. "PGK 25.00" */
+export function pgk(value: number | string | null | undefined): string {
+  const k = kina(value);
+  return k === '—' ? k : k.replace(/^(-?)K/, '$1PGK ');
+}
+
 /** Date-time in PNG time, e.g. "26 Nov, 14:05" */
 export function pngDateTime(iso: string | null | undefined): string {
   return iso ? dtf.format(new Date(iso)) : '—';

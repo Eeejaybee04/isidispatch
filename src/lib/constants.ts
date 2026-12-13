@@ -26,9 +26,13 @@ export const PAYMENT_STATUS: Record<PaymentStatus, { label: string; tone: Tone }
 };
 
 export const PAYMENT_METHODS: Record<PaymentMethod, string> = {
-  cash: 'Cash', bank_transfer: 'Bank transfer', bsp_pay: 'BSP Pay', eftpos: 'EFTPOS',
+  card: 'Visa / Mastercard', mobile_banking: 'Mobile / internet banking', kina_qr: 'Kina Bank QR',
+  bsp_pay_link: 'BSP payment link', cash: 'Cash',
+  bank_transfer: 'Bank transfer', bsp_pay: 'BSP Pay', eftpos: 'EFTPOS',
   corporate_account: 'Corporate account', other: 'Other approved method',
 };
+/** Methods customers can choose when booking, in IsiFleets' preferred order. */
+export const CUSTOMER_PAYMENTS: PaymentMethod[] = ['card', 'mobile_banking', 'kina_qr', 'bsp_pay_link', 'cash'];
 
 export const SOURCES: Record<BookingSource, string> = {
   website: 'Customer website', phone: 'Phone call', whatsapp: 'WhatsApp', facebook: 'Facebook',

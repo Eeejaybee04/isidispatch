@@ -47,9 +47,11 @@ try {
   let trackUrl;
   await check('landing page lists Port Moresby and Wewak', async () => {
     await c.goto(BASE + '/');
-    await c.getByText('Your Ride. Made Easy.').first().waitFor();
-    await c.getByRole('link', { name: /Wewak/ }).first().waitFor();
-    await c.getByRole('link', { name: /Port Moresby/ }).first().waitFor();
+    await c.getByRole('heading', { name: /Go anywhere in/ }).waitFor();
+    await c.getByLabel('Town').locator('option', { hasText: 'Wewak' }).waitFor({ state: 'attached' });
+    await c.getByLabel('Town').locator('option', { hasText: 'Port Moresby' }).waitFor({ state: 'attached' });
+    await c.getByRole('button', { name: /See prices/ }).waitFor();
+    await c.getByTestId('fuel-POM').getByText('PGK 6.20').waitFor();      // this month's ICCC price, live
     await shot(c, '01-landing-mobile');
   });
   await check('Wewak customer submits a booking (validation first)', async () => {
@@ -64,7 +66,7 @@ try {
     await c.getByRole('textbox', { name: 'Destination', exact: true }).fill('Yawasoro');
     await c.getByLabel('Destination area').selectOption({ label: 'Yawasoro' });
     await c.getByText('Estimated fare:').waitFor();
-    await c.getByText('K25.00').first().waitFor();          // server-side estimate from demo fare
+    await c.getByText('PGK 25.00').first().waitFor();      // server-side estimate from demo fare
     await shot(c, '02-booking-form-mobile');
     await c.getByRole('button', { name: 'Book my ride' }).click();
     await c.getByText('Booking received').waitFor();

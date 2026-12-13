@@ -21,7 +21,8 @@ const NUM_FIELDS: { key: string; label: string; hint?: string; step?: string }[]
   { key: 'running_cost_per_km', label: 'Running cost per km (K)', hint: 'Driver, tyres, maintenance, wear — excludes fuel', step: '0.05' },
   { key: 'per_minute', label: 'Per minute (K)', hint: 'Usually 0', step: '0.05' },
   { key: 'minimum_fare', label: 'Minimum fare (K)' },
-  { key: 'free_pickup_km', label: 'Free pickup distance (km)', hint: 'Depot → pickup km not charged' },
+  { key: 'commute_trips_per_day', label: 'Trips per driver per day', hint: 'The daily depot ⇄ city commute is shared across this many trips', step: '1' },
+  { key: 'free_pickup_km', label: 'Free pickup distance (km)', hint: 'Only used when depot → pickup is charged per trip' },
   { key: 'deadhead_charge_pct', label: 'Depot travel charged (%)', hint: '100 = full cost per km' },
   { key: 'city_radius_km', label: 'City radius (km)', hint: 'Beyond this from the city centre = out of town' },
   { key: 'contingency_pct', label: 'Unforeseen costs (%)' },
@@ -169,8 +170,8 @@ function RuleForm({ loc }: { loc: Location }) {
     try {
       const row: Record<string, unknown> = { location_id: loc.id };
       for (const f of NUM_FIELDS) row[f.key] = Number(v[f.key]);
-      for (const k of ['cap_flag_fall', 'cap_per_km']) row[k] = v[k] === '' || v[k] == null ? null : Number(v[k]);
-      for (const k of ['is_enabled', 'charge_return_out_of_town', 'apply_regulated_cap']) row[k] = Boolean(v[k]);
+      for (const k of ['cap_flag_fall', 'cap_per_km', 'commute_round_trip_km']) row[k] = v[k] === '' || v[k] == null ? null : Number(v[k]);
+      for (const k of ['is_enabled', 'charge_return_out_of_town', 'apply_regulated_cap', 'charge_pickup_from_depot']) row[k] = Boolean(v[k]);
       row.consumption = Object.fromEntries(CATS.map((c) => [c, Number((v.consumption as Record<string, number>)?.[c] ?? 10)]));
       row.fuel_types = Object.fromEntries(CATS.map((c) => [c, (v.fuel_types as Record<string, string>)?.[c] ?? 'petrol']));
       row.notes = v.notes || null;
@@ -194,6 +195,14 @@ function RuleForm({ loc }: { loc: Location }) {
               <Input type="number" step={f.step ?? '1'} min="0" value={String(v[f.key] ?? '')} onChange={(e) => set(f.key, e.target.value)} />
             </Field>
           ))}
+        </div>
+        <div className="rounded-xl bg-brand-50 p-3 ring-1 ring-brand-100">
+          <p className="text-sm font-semibold text-brand-900">Driver commute share (depot ⇄ city)</p>
+          <p className="mb-2 text-xs text-brand-800">Instead of charging each customer for the full drive from the depot, a small share of the driver’s daily round trip is added to every fare: round-trip km × cost per km ÷ trips per day.</p>
+          <Field label="Commute round trip (km)" hint="Leave empty to work it out from the depot and city-centre pins (× road factor)">
+            <Input type="number" step="0.5" min="0" value={String(v.commute_round_trip_km ?? '')} onChange={(e) => set('commute_round_trip_km', e.target.value)} />
+          </Field>
+          <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-brand-600" checked={Boolean(v.charge_pickup_from_depot)} onChange={(e) => set('charge_pickup_from_depot', e.target.checked)} /> Also charge depot → pickup on every trip (not recommended)</label>
         </div>
         <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="h-4 w-4 accent-brand-600" checked={Boolean(v.charge_return_out_of_town)} onChange={(e) => set('charge_return_out_of_town', e.target.checked)} /> Charge the driver’s return to the depot when the destination is out of town</label>
         <div>

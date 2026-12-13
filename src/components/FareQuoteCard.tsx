@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown, Fuel, Info, Loader2, Route } from 'lucide-react';
-import { kina } from '@/lib/format';
+import { pgk } from '@/lib/format';
 import type { FareBreakdown } from '@/lib/types';
 import { cx } from './ui';
 
@@ -19,7 +19,7 @@ export function FareQuoteCard({ quote, loading, error, compact, defaultOpen }: {
       <div className="flex items-end justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">{upfront ? 'Your fare' : 'Estimated fare'}</p>
-          <p className="text-3xl font-bold tabular-nums text-brand-900" data-testid="quote-total">{kina(quote.total)}</p>
+          <p className="text-3xl font-bold tabular-nums text-brand-900" data-testid="quote-total">{pgk(quote.total)}</p>
         </div>
         <div className="text-right text-sm text-brand-900">
           <p className="flex items-center justify-end gap-1"><Route className="h-4 w-4" /> {Number(quote.trip_km).toFixed(1)} km{quote.trip_minutes ? ` · ~${Math.round(Number(quote.trip_minutes))} min` : ''}</p>
@@ -34,9 +34,9 @@ export function FareQuoteCard({ quote, loading, error, compact, defaultOpen }: {
       </button>
       {open && (
         <dl className="mt-2 space-y-1 border-t border-brand-100 pt-2 text-sm">
-          {lines.map((l) => <div key={l.key} className="flex justify-between"><dt className="text-brand-800">{l.label}</dt><dd className="tabular-nums">{kina(l.amount)}</dd></div>)}
+          {lines.map((l) => <div key={l.key} className="flex justify-between"><dt className="text-brand-800">{l.label}</dt><dd className="tabular-nums">{pgk(l.amount)}</dd></div>)}
           {quote.minimum_applied && <p className="text-xs text-brand-700">Minimum fare applied.</p>}
-          {quote.capped && <p className="text-xs text-brand-700">Capped at the ICCC maximum taxi fare ({kina(quote.regulated_cap)}).</p>}
+          {quote.capped && <p className="text-xs text-brand-700">Capped at the ICCC maximum taxi fare ({pgk(quote.regulated_cap)}).</p>}
           <p className="pt-1 text-xs text-brand-700">Fuel: ICCC {quote.fuel.type} price K{Number(quote.fuel.price_per_litre).toFixed(2)}/L × {quote.fuel.litres_per_100km} L/100 km.</p>
         </dl>
       )}
