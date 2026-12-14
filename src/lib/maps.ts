@@ -25,13 +25,40 @@ export function loadGoogleMaps(): Promise<any> {
 
 export interface LatLng { lat: number; lng: number }
 
+const PLUS_CODE = /^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}\b/i;
+const clean = (a: string) => a.replace(/,?\s*Papua New Guinea$/i, '').replace(/,?\s*National Capital District/i, '').trim();
+
+interface GeoResult { formatted_address?: string; types?: string[]; address_components?: { long_name: string; types: string[] }[] }
+
+/**
+ * Pick the most useful human label from Google reverse-geocoding results.
+ * PNG often has no street numbers, so Google returns "plus codes" (e.g.
+ * "H54J+F4F"). Prefer a place or street name, then "suburb, town", and only
+ * then the plus code.
+ */
+export function bestAddress(results: GeoResult[] | undefined, fallback: string): string {
+  if (!results?.length) return fallback;
+  const readable = results.find((r) => r.formatted_address && !PLUS_CODE.test(r.formatted_address) && !r.types?.includes('plus_code')
+    && !r.types?.some((t) => ['country', 'administrative_area_level_1'].includes(t)));
+  if (readable?.formatted_address) return clean(readable.formatted_address);
+  const parts: string[] = [];
+  for (const kind of ['point_of_interest', 'establishment', 'premise', 'route', 'neighborhood', 'sublocality', 'locality']) {
+    for (const r of results) {
+      const c = r.address_components?.find((x) => x.types.includes(kind) && !PLUS_CODE.test(x.long_name));
+      if (c && !parts.includes(c.long_name)) { parts.push(c.long_name); break; }
+    }
+    if (parts.length >= 2) break;
+  }
+  if (parts.length) return parts.join(', ');
+  return results[0].formatted_address ? clean(results[0].formatted_address) : fallback;
+}
+
 /** Reverse-geocode a pin to a short readable address (falls back to coordinates). */
 export async function describePin(google: any, p: LatLng): Promise<string> {
   const fallback = `Pinned location (${p.lat.toFixed(5)}, ${p.lng.toFixed(5)})`;
   try {
     const { results } = await new google.maps.Geocoder().geocode({ location: p, region: 'pg' });
-    const best = results?.find((r: any) => !r.types?.includes('plus_code')) ?? results?.[0];
-    return best?.formatted_address?.replace(/,?\s*Papua New Guinea$/i, '') || fallback;
+    return bestAddress(results, fallback);
   } catch { return fallback; }
 }
 
@@ -43,7 +70,7 @@ export async function searchPlace(google: any, query: string, near: LatLng): Pro
     const r = results?.[0];
     if (!r) return null;
     const loc = r.geometry.location;
-    return { pos: { lat: loc.lat(), lng: loc.lng() }, label: r.formatted_address.replace(/,?\s*Papua New Guinea$/i, '') };
+    return { pos: { lat: loc.lat(), lng: loc.lng() }, label: clean(r.formatted_address) };
   } catch { return null; }
 }
 
