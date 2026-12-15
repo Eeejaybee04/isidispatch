@@ -30,6 +30,8 @@ const DriverHome = lazy(() => import('./pages/driver/DriverHome'));
 const DriverBookings = lazy(() => import('./pages/driver/DriverBookings'));
 const DriverSales = lazy(() => import('./pages/driver/DriverSales'));
 const WalkIn = lazy(() => import('./pages/driver/WalkIn'));
+const DriverApply = lazy(() => import('./pages/public/DriverApply'));
+const ServiceClasses = lazy(() => import('./pages/admin/ServiceClasses'));
 
 export default function App() {
   return (
@@ -46,6 +48,7 @@ export default function App() {
             <Route path="/book" element={<Book />} />
             <Route path="/book/confirmation" element={<Confirmation />} />
             <Route path="/track/:token" element={<Track />} />
+            <Route path="/drive/apply" element={<DriverApply />} />
           </Route>
           <Route path="/login" element={<Login />} />
 
@@ -63,6 +66,7 @@ export default function App() {
             <Route path="locations" element={<RequireRole roles={['super_admin']}><Locations /></RequireRole>} />
             <Route path="settings" element={<RequireRole roles={['super_admin']}><SettingsPage /></RequireRole>} />
             <Route path="pricing" element={<RequireRole roles={['super_admin']}><Pricing /></RequireRole>} />
+            <Route path="service-classes" element={<RequireRole roles={['super_admin']}><ServiceClasses /></RequireRole>} />
           </Route>
 
           <Route path="/driver" element={<RequireRole roles={['driver']}><DriverLayout /></RequireRole>}>

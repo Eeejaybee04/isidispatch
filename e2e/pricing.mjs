@@ -5,12 +5,18 @@
 //   node e2e/pricing.mjs [screenshotDir]
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright');
 
 const BASE = process.env.APP_URL || 'http://127.0.0.1:5173';
 const OUT = process.argv[2] || 'e2e/screenshots';
 fs.mkdirSync(OUT, { recursive: true });
+// Expected fares come from the database engine itself (no hardcoded prices).
+const DB = process.env.E2E_DB || 'isidispatch_e2e';
+const sql = (q) => execFileSync('psql', ['-d', DB, '-tAX', '-c', q], { encoding: 'utf8' }).trim();
+const engineTotal = (locId, cls, km) => Number(sql(`select (public.compute_fare_v2(jsonb_build_object('location_id','${locId}','service_class','${cls}','trip_km',${km}), null))->>'total'`));
+const pgk = (n) => `PGK ${n.toFixed(2)}`;
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const session = (id, email) => JSON.stringify({
   access_token: `${b64({ alg: 'none' })}.${b64({ sub: id, role: 'authenticated', email, exp: 4102444800 })}.x`,
@@ -18,25 +24,7 @@ const session = (id, email) => JSON.stringify({
   user: { id, aud: 'authenticated', role: 'authenticated', email, app_metadata: {}, user_metadata: {} },
 });
 
-// Minimal fake of the Google Maps JS API used by MapPicker.
-const FAKE_GOOGLE = () => {
-  const listeners = (o) => { o._l = {}; o.addListener = (ev, fn) => { (o._l[ev] ||= []).push(fn); return { remove() {} }; }; };
-  class LatLng { constructor(lat, lng) { this._lat = lat; this._lng = lng; } lat() { return this._lat; } lng() { return this._lng; } }
-  class Map { constructor(el, o) { listeners(this); this.el = el; this.c = o.center; this.type = o.mapTypeId; window.__fakeMap = this;
-      el.style.background = 'repeating-linear-gradient(45deg,#3a4a3f,#3a4a3f 12px,#4b5d50 12px,#4b5d50 24px)'; setTimeout(() => this._idle(), 0); }
-    _idle() { (this._l.idle || []).forEach((f) => f()); }
-    getCenter() { return new LatLng(this.c.lat, this.c.lng); }
-    setCenter(c) { this.c = c; setTimeout(() => this._idle(), 0); } panTo(c) { this.c = c; setTimeout(() => this._idle(), 0); }
-    setZoom() {} fitBounds() { setTimeout(() => this._idle(), 0); } setMapTypeId(t) { this.type = t; } }
-  class Marker { constructor(o) { this.o = o; (window.__markers ||= []).push(this); } setMap(m) { if (!m) this.removed = true; } setPosition() {} addListener() {} }
-  class Polyline { constructor(o) { this.o = o; (window.__lines ||= []).push(this); } setMap(m) { if (!m) this.removed = true; } }
-  class LatLngBounds { extend() {} }
-  class Geocoder { async geocode(req) {
-      if (req.location) return { results: [{ types: ['route'], formatted_address: `Pinned street ${req.location.lat.toFixed(3)}, Port Moresby, Papua New Guinea` }] };
-      return { results: [{ formatted_address: `${req.address}, Port Moresby, Papua New Guinea`, geometry: { location: new LatLng(-9.47, 147.20) } }] }; } }
-  window.google = { maps: { Map, Marker, LatLngBounds, Geocoder, LatLng, Polyline, SymbolPath: { CIRCLE: 0 } } };
-  window.__fakePan = (lat, lng) => window.__fakeMap.panTo({ lat, lng });
-};
+import { FAKE_GOOGLE } from './fake-google.mjs';
 
 let step = 0;
 let currentPage = null;
@@ -97,25 +85,29 @@ try {
     await shot(c, '19-destination-pin');
     await c.getByRole('button', { name: 'Confirm destination' }).click();
   });
-  await check('choose a ride: route drawn and a price for each vehicle type', async () => {
-    await c.getByTestId('price-sedan').waitFor();
-    await c.getByTestId('price-van').waitFor();
-    const sedan = Number((await c.getByTestId('price-sedan').textContent()).replace(/[^\d.]/g, ''));
-    vanPrice = await c.getByTestId('price-van').textContent();
-    if (!(Number(vanPrice.replace(/[^\d.]/g, '')) > sedan)) throw new Error(`van (${vanPrice}) should cost more than sedan (${sedan}) — more fuel`);
+  await check('no driver is online, so no driver is invented: the class list is shown with an honest notice', async () => {
+    await c.getByTestId('no-drivers').waitFor();
+    if (await c.getByTestId('driver-0').count()) throw new Error('a driver card appeared although no driver has live GPS');
+  });
+  await check('choose a ride: route drawn and a price for each service class', async () => {
+    await c.getByTestId('price-comfort').waitFor();
+    await c.getByTestId('price-xl').waitFor();
+    const comfort = Number((await c.getByTestId('price-comfort').textContent()).replace(/[^\d.]/g, ''));
+    vanPrice = await c.getByTestId('price-xl').textContent();
+    if (!(Number(vanPrice.replace(/[^\d.]/g, '')) > comfort)) throw new Error(`XL (${vanPrice}) should cost more than Comfort (${comfort}) — more fuel`);
     await c.waitForFunction(() => (window.__lines || []).some((l) => !l.removed && l.o.path.length > 2));
-    await c.getByRole('radio', { name: /Van/ }).click();
+    await c.getByRole('radio', { name: /XL/ }).click();
     await c.getByRole('button', { name: 'How is this price calculated?' }).click();
     await c.getByText(/ICCC diesel price/).waitFor();
     await shot(c, '20-choose-ride');
   });
-  await check('confirm request books the van at its upfront fare; Visa first in payment order; Kina QR instructions shown', async () => {
+  await check('confirm request books the XL ride at its upfront fare; Visa first in payment order; Kina QR instructions shown', async () => {
     const methods = await c.getByRole('radiogroup', { name: 'Payment method' }).getByRole('radio').allTextContents();
     if (methods.join('|') !== 'Visa / Mastercard|Mobile / internet banking|Kina Bank QR|BSP payment link|Cash') throw new Error('payment order: ' + methods.join('|'));
     await c.getByRole('radio', { name: 'Kina Bank QR' }).click();
     await c.getByLabel('Your name').fill('Map Customer');
     await c.getByLabel('Mobile number').fill('7333 1111');
-    await c.getByRole('button', { name: /Confirm request/ }).click();
+    await c.getByTestId('request').click();
     await c.getByText('Booking received').waitFor();
     await c.getByText('Confirmed fare').waitFor();
     await c.getByText(vanPrice).first().waitFor();
@@ -134,17 +126,33 @@ try {
     await a.getByText('K6.69/L').first().waitFor();
     await a.getByRole('link', { name: /ICCC notice/ }).first().waitFor();
   });
-  await check('fare calculator: 10 km sedan = K29', async () => {
-    await a.getByRole('button', { name: 'Calculate', exact: true }).click();
-    await a.getByTestId('quote-total').filter({ hasText: 'PGK 29.00' }).waitFor();
-    await shot(a, '22-pricing-admin');
+  let locId; let before;
+  await check('fare calculator: 10 km Isi Comfort matches the live engine (prices unchanged by the upgrade: per-km)', async () => {
+    locId = await a.getByLabel('Location', { exact: true }).last().inputValue();
+    before = engineTotal(locId, 'comfort', 10);
+    if (sql(`select pricing_model from public.current_pricing_rule('${locId}')`) !== 'per_km') throw new Error('upgrade changed the live pricing method');
+    await a.getByTestId('simulate').click();
+    await a.getByTestId('quote-total').filter({ hasText: pgk(before) }).waitFor();
   });
-  await check('admin publishes new pricing and the calculator uses it', async () => {
-    await a.getByLabel('Flag-fall (K)', { exact: true }).fill('6');
+  await check('cost-based values are tested as a draft first — live prices untouched', async () => {
+    await a.getByRole('tab', { name: /Cost-based/ }).click();
+    await a.getByLabel('Base operating cost per trip (K)').waitFor();
+    await a.getByTestId('preview-draft').click();
+    await a.getByText(/Testing unpublished values/).waitFor();
+    await a.getByTestId('simulate').click();
+    await a.getByTestId('allocation').getByText('Owner allocation').waitFor();
+    await shot(a, '22-pricing-admin');
+    if (engineTotal(locId, 'comfort', 10) !== before) throw new Error('testing a draft changed live prices');
+  });
+  await check('admin publishes cost-based pricing and the calculator uses it', async () => {
     await a.getByRole('button', { name: 'Publish new pricing' }).click();
     await a.getByText(/New pricing published/).waitFor();
-    await a.getByRole('button', { name: 'Calculate', exact: true }).click();
-    await a.getByTestId('quote-total').filter({ hasText: 'PGK 31.00' }).waitFor();
+    if (sql(`select pricing_model from public.current_pricing_rule('${locId}')`) !== 'cost_based') throw new Error('not switched');
+    const after = engineTotal(locId, 'comfort', 10);
+    await a.getByRole('button', { name: 'Use live pricing' }).click();
+    await a.getByTestId('simulate').click();
+    await a.getByTestId('quote-total').filter({ hasText: pgk(after) }).waitFor();
+    await a.getByTestId('allocation').waitFor();
   });
   await check('booking drawer shows the fare basis', async () => {
     await a.goto(BASE + '/admin/bookings');

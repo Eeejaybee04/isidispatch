@@ -3,15 +3,18 @@ import { useParams } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { Alert, Button, Modal, Spinner, Textarea } from '@/components/ui';
 import { useQuery } from '@/hooks/useQuery';
-import { cancelTrackedBooking, getTrackedBooking } from '@/lib/publicApi';
+import { cancelTrackedBooking, refreshTrackedBooking } from '@/lib/publicApi';
+import { CLOSED_STATUSES } from '@/lib/constants';
+import { LiveRequest } from './LiveRequest';
 import { pngTime } from '@/lib/format';
 import { TrackedSummary } from './TrackedSummary';
 
-const POLL_MS = 30000; // low data use: one small request every 30s while the page is visible
+// Low data use: poll slowly, faster only while waiting for a driver or during a live trip.
+const pollMs = (status?: string) => (status === 'assigned' ? 4000 : ['accepted', 'driver_en_route', 'driver_arrived', 'passenger_picked_up'].includes(status ?? '') ? 15000 : 30000);
 
 export default function Track() {
   const { token = '' } = useParams();
-  const { data, loading, error, reload } = useQuery(() => getTrackedBooking(token), [token]);
+  const { data, loading, error, reload } = useQuery(() => refreshTrackedBooking(token), [token]);
   const [checkedAt, setCheckedAt] = useState(new Date().toISOString());
   const [cancelOpen, setCancelOpen] = useState(false);
   const [reason, setReason] = useState('');
@@ -19,10 +22,10 @@ export default function Track() {
   const [cancelError, setCancelError] = useState<string | null>(null);
 
   useEffect(() => {
-    const done = data && (data.status === 'trip_completed' || data.status === 'cancelled');
+    const done = data && CLOSED_STATUSES.includes(data.status);
     if (done) return;
     const tick = () => { if (document.visibilityState === 'visible' && navigator.onLine) { reload(); setCheckedAt(new Date().toISOString()); } };
-    const id = setInterval(tick, POLL_MS);
+    const id = setInterval(tick, pollMs(data?.status));
     document.addEventListener('visibilitychange', tick);
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); };
   }, [data, reload]);
@@ -45,6 +48,7 @@ export default function Track() {
       {loading && !data && <Spinner />}
       {error && <Alert>{error}</Alert>}
       {!loading && !data && !error && <Alert tone="amber">Booking not found. Check the link you received, or contact IsiFleets.</Alert>}
+      {data?.driver_selected && <div className="mb-4"><LiveRequest b={data} onExpire={reload} /></div>}
       {data && <TrackedSummary b={data} token={token} />}
       {data?.can_cancel && (
         <div className="mt-6 text-center">
@@ -53,7 +57,7 @@ export default function Track() {
       )}
       <Modal open={cancelOpen} onClose={() => setCancelOpen(false)} title="Cancel booking?"
         footer={<><Button variant="secondary" onClick={() => setCancelOpen(false)}>Keep booking</Button><Button variant="danger" loading={busy} onClick={cancel}>Cancel booking</Button></>}>
-        <p className="mb-3 text-sm text-gray-600">Let us know why (optional).</p>
+        <p className="mb-3 text-sm text-gray-600">{data?.status === 'assigned' ? 'This withdraws your request to the driver. ' : ''}Let us know why (optional).</p>
         <Textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} />
         {cancelError && <Alert className="mt-3">{cancelError}</Alert>}
       </Modal>

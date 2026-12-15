@@ -403,8 +403,11 @@ begin
   values (v_loc.id, r.id, null, (v_b -> 'service_class' ->> 'id')::uuid,
     nullif(p ->> 'driver_id', '')::uuid, nullif(p ->> 'vehicle_id', '')::uuid,
     (v_b -> 'fuel' ->> 'id')::uuid, v_type, v_plat, v_plng, v_dlat, v_dlng, round(v_trip, 2),
-    nullif(p ->> 'trip_minutes', '')::numeric, (v_b ->> 'pickup_km')::numeric,
-    (v_b ->> 'repositioning_km')::numeric, coalesce(p ->> 'distance_source', 'estimate'),
+    nullif(p ->> 'trip_minutes', '')::numeric,
+    -- per-km versions report the depot leg as pickup_deadhead_km and may have no pickup_km
+    coalesce((v_b ->> 'pickup_km')::numeric, (v_b ->> 'pickup_deadhead_km')::numeric, 0),
+    coalesce(nullif((v_b ->> 'repositioning_km')::numeric, 0), (v_b ->> 'return_km')::numeric, 0),
+    coalesce(p ->> 'distance_source', 'estimate'),
     (v_b ->> 'total')::numeric, v_b, p ->> 'client_ip', v_exp)
   returning id into v_id;
 
@@ -467,9 +470,11 @@ returns jsonb language sql stable security definer set search_path = public as $
 $$;
 
 -- ---------------------------------------------------------------------------
--- Cost-based rule versions for every location, carrying over current values.
--- New inputs are STARTING VALUES from the IsiFleets pricing brief, to be
--- calibrated in Admin → Pricing & Fuel.
+-- New rule version for every location. Live prices DO NOT CHANGE: it carries
+-- over every current value and keeps the per-km method. The cost-based inputs
+-- are STARTING VALUES from the IsiFleets pricing brief; an administrator tests
+-- them in Admin → Pricing & Fuel ("Test these values first") and switches the
+-- method to cost-based when satisfied.
 -- ---------------------------------------------------------------------------
 insert into public.pricing_rules(location_id, is_enabled, flag_fall, running_cost_per_km, per_minute, minimum_fare,
   free_pickup_km, deadhead_charge_pct, city_radius_km, charge_return_out_of_town, contingency_pct, margin_pct,
@@ -478,14 +483,14 @@ insert into public.pricing_rules(location_id, is_enabled, flag_fall, running_cos
   pricing_model, wear_per_km, labour_per_minute, base_cost, owner_margin_pct, management_fee_pct,
   payment_fee_pct, payment_fee_fixed, repositioning_pct, assumed_pickup_km, max_pickup_km_charged, avg_speed_kmh,
   notes)
-select r.location_id, r.is_enabled, 0, 0, 0, r.minimum_fare,
-  0, r.deadhead_charge_pct, r.city_radius_km, r.charge_return_out_of_town, r.contingency_pct, 0,
+select r.location_id, r.is_enabled, r.flag_fall, r.running_cost_per_km, r.per_minute, r.minimum_fare,
+  r.free_pickup_km, r.deadhead_charge_pct, r.city_radius_km, r.charge_return_out_of_town, r.contingency_pct, r.margin_pct,
   r.round_to, r.road_factor, r.max_service_km, r.consumption, r.fuel_types, r.apply_regulated_cap, r.cap_flag_fall, r.cap_per_km,
-  false, r.commute_round_trip_km, r.commute_trips_per_day,
-  'cost_based', 0.45, 0.30, 5.00, 15,
+  r.charge_pickup_from_depot, r.commute_round_trip_km, r.commute_trips_per_day,
+  'per_km', 0.45, 0.30, 5.00, 15,
   coalesce(public.setting_num('default_management_fee_percent', 20), 20),
   0, 0, 20, 3, 15, 30,
-  'Cost-based pricing — starting values to calibrate from fleet records'
+  'Cost-based inputs added (starting values to calibrate); prices unchanged until switched to cost-based'
 from public.locations l
 cross join lateral (select * from public.current_pricing_rule(l.id)) r
 where r.id is not null;

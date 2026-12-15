@@ -134,7 +134,10 @@ select test.ok((select count(*) from public.notifications n join public.drivers 
 
 -- driver accepts; optional payment gate; PIN
 select id as b1 from public.bookings where reference = :'cb1'::jsonb ->> 'reference' \gset
-select pickup_pin as pin1 from public.bookings where id = :'b1' \gset
+select pin as pin1 from public.booking_pins where booking_id = :'b1' \gset
+select test.login('ana@demo.test');
+select test.fails('select * from public.booking_pins', 'permission denied', 'drivers cannot read pickup PINs');
+reset role;
 update public.settings set value = '1' where key = 'require_payment_before_dispatch';
 select test.login('ana@demo.test');
 select (public.driver_respond(:'b1', true)).status as s \gset
@@ -226,5 +229,10 @@ update public.drivers set licence_expiry = current_date - 1 where id = :'app_id'
 select public.flag_expired_driver_documents() as flagged \gset
 select test.ok(:'flagged'::int >= 1 and (select verification_status = 'expired_documents' from public.drivers where id = :'app_id'),
   'expired licences are flagged and the driver is blocked');
+
+select test.login('admin@demo.test');
+select test.ok((select count(*) from public.driver_board where gps_fresh is not distinct from gps_fresh) >= 1,
+  'staff can read the driver board with GPS freshness');
+reset role;
 
 select 'DRIVER SELECTION TESTS COMPLETE';

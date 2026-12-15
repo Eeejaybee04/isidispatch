@@ -20,6 +20,11 @@ export const createPublicBooking = (payload: Record<string, unknown>) => rpc<Pub
 /** Public booking that also records the customer's payment choice. */
 export const createRideBooking = (payload: Record<string, unknown>) => rpc<PublicBookingResult>('create_public_booking_v2', { p: payload });
 export const getTrackedBooking = (token: string) => rpc<TrackedBooking | null>('get_booking_by_token', { p_token: token });
+/** Same as getTrackedBooking, but first closes a driver request whose answer time has run out. */
+export const refreshTrackedBooking = (token: string) => rpc<TrackedBooking | null>('refresh_booking_by_token', { p_token: token });
+/** Rough positions (~1 km) of free cars for the home map — never exact driver locations. */
+export const getNearbyCars = (location: string) =>
+  rpc<{ count: number; cells: { lat: number; lng: number }[] }>('nearby_cars', { p_location: location });
 export const cancelTrackedBooking = (token: string, reason: string) => rpc('cancel_booking_by_token', { p_token: token, p_reason: reason });
 
 // Recently made bookings on this device (so customers can find them again without an account).
@@ -56,7 +61,7 @@ export async function getFareQuote(body: {
 /** Prices for several vehicle types on one road route (one Google lookup). */
 export async function getRideQuotes(body: {
   location_id: string; pickup: { lat: number; lng: number }; destination: { lat: number; lng: number };
-  vehicle_categories: string[]; booking_type: string;
+  service_classes: string[]; booking_type: string; include_drivers?: boolean; passengers?: number;
 }): Promise<RideQuotes> {
   const { data, error } = await supabase.functions.invoke('fare-quote', { body });
   if (error) {

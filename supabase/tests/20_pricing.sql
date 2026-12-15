@@ -67,10 +67,39 @@ select test.service();
 select public.create_fare_quote(jsonb_build_object('location_id', :'pom', 'vehicle_category', 'sedan',
   'pickup_lat', -9.4438, 'pickup_lng', 147.1803, 'destination_lat', -9.40, 'destination_lng', 146.78,
   'trip_km', 40, 'trip_minutes', 55, 'pickup_km', 12, 'return_km', 30, 'distance_source', 'google')) as q1 \gset
+-- The upgrade keeps live prices: the current version is still per-km and quotes K164 as before.
+select test.ok((:'q1'::jsonb ->> 'total')::numeric = 164 and (:'q1'::jsonb ->> 'out_of_town')::boolean
+               and (select pricing_model from public.current_pricing_rule(:'pom')) = 'per_km',
+  'upgrade does not change live prices (still per-km, K164) and detects out-of-town');
+select public.create_fare_quote(jsonb_build_object('location_id', :'pom', 'service_class', 'comfort',
+  'pickup_lat', -9.4438, 'pickup_lng', 147.1803, 'destination_lat', -9.47, 'destination_lng', 147.20,
+  'trip_km', 10, 'distance_source', 'google')) as q0 \gset
+select test.ok((:'q0'::jsonb ->> 'total')::numeric = (public.compute_fare(:'pom', 'sedan', 10, null, null, null, false) ->> 'total')::numeric
+               and (select pickup_deadhead_km is not null from public.fare_quotes where id = (:'q0'::jsonb ->> 'quote_id')::uuid),
+  'per-km quotes without a pickup distance (no driver chosen yet) are stored and priced as before');
+-- An administrator then switches the method to cost-based (new version, same values):
+reset role;
+insert into public.pricing_rules(location_id, is_enabled, flag_fall, running_cost_per_km, per_minute, minimum_fare,
+  free_pickup_km, deadhead_charge_pct, city_radius_km, charge_return_out_of_town, contingency_pct, margin_pct,
+  round_to, road_factor, max_service_km, consumption, fuel_types, apply_regulated_cap, cap_flag_fall, cap_per_km,
+  charge_pickup_from_depot, commute_round_trip_km, commute_trips_per_day,
+  pricing_model, wear_per_km, labour_per_minute, base_cost, owner_margin_pct, management_fee_pct,
+  payment_fee_pct, payment_fee_fixed, repositioning_pct, assumed_pickup_km, max_pickup_km_charged, avg_speed_kmh, effective_from)
+select location_id, is_enabled, flag_fall, running_cost_per_km, per_minute, minimum_fare,
+  0, deadhead_charge_pct, city_radius_km, charge_return_out_of_town, contingency_pct, margin_pct,
+  round_to, road_factor, max_service_km, consumption, fuel_types, apply_regulated_cap, cap_flag_fall, cap_per_km,
+  charge_pickup_from_depot, commute_round_trip_km, commute_trips_per_day,
+  'cost_based', wear_per_km, labour_per_minute, base_cost, owner_margin_pct, management_fee_pct,
+  payment_fee_pct, payment_fee_fixed, repositioning_pct, assumed_pickup_km, max_pickup_km_charged, avg_speed_kmh, now()
+from public.current_pricing_rule(:'pom');
+select test.service();
+select public.create_fare_quote(jsonb_build_object('location_id', :'pom', 'vehicle_category', 'sedan',
+  'pickup_lat', -9.4438, 'pickup_lng', 147.1803, 'destination_lat', -9.40, 'destination_lng', 146.78,
+  'trip_km', 40, 'trip_minutes', 55, 'pickup_km', 12, 'return_km', 30, 'distance_source', 'google')) as q1 \gset
 -- Cost-based (Isi Comfort, 10 L/100 km petrol 6.196): P 12 km, R = max(20 % × 40, 30 km return) = 30 → 82 km
 --   fuel 50.8072 + wear 36.90 + labour (55 + 24 + 60 min) × 0.30 = 41.70 + base 5 = 134.4072
 --   ×1.1 = 147.84792; ÷ 0.68 = 217.42 → K218
-select test.ok((:'q1'::jsonb ->> 'total')::numeric = 218 and (:'q1'::jsonb ->> 'out_of_town')::boolean, 'quote detects out-of-town destination and prices K218');
+select test.ok((:'q1'::jsonb ->> 'total')::numeric = 218 and (:'q1'::jsonb ->> 'out_of_town')::boolean, 'after switching to cost-based the same trip prices K218');
 select public.create_fare_quote(jsonb_build_object('location_id', :'pom', 'vehicle_category', 'sedan',
   'pickup_lat', -9.4438, 'pickup_lng', 147.1803, 'destination_lat', -9.47, 'destination_lng', 147.20,
   'trip_km', 10, 'distance_source', 'estimate')) as q2 \gset
@@ -147,7 +176,7 @@ insert into public.pricing_rules(location_id, flag_fall, running_cost_per_km, mi
 select location_id, 6, running_cost_per_km, minimum_fare, city_radius_km, consumption, fuel_types, true, 5, 6.7, auth.uid()
 from public.pricing_rules where location_id = :'pom' order by effective_from desc limit 1;
 select test.ok((public.current_pricing_rule(:'pom')).flag_fall = 6, 'admin can publish a new pricing version');
-select test.ok((select count(*) from public.pricing_rules where location_id = :'pom') = 3, 'old pricing versions are kept for history');
+select test.ok((select count(*) from public.pricing_rules where location_id = :'pom') = 4, 'old pricing versions are kept for history');
 select test.ok((public.simulate_fare(:'pom', 'sedan', 10, 0, 0, false) ->> 'total')::numeric > 0, 'admin fare simulator works');
 reset role;
 select test.login('wwk.disp@demo.test');

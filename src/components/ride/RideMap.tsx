@@ -17,7 +17,7 @@ export function savedMapType(): MapType {
  *   onCenterChange fires when the map stops moving (Google's "idle" event).
  * - pickup / destination markers, the road route and the phone's blue location dot.
  */
-export function RideMap({ initialCenter, focus, centerPin, pinLabel, onCenterChange, pickup, destination, route, myLocation, onLocate, locating }: {
+export function RideMap({ initialCenter, focus, centerPin, pinLabel, onCenterChange, pickup, destination, route, myLocation, onLocate, locating, cars, driver, fit = true }: {
   initialCenter: LatLng;
   focus?: { pos: LatLng; zoom?: number; key: number } | null;   // pan here when key changes
   centerPin?: 'pickup' | 'destination' | null;
@@ -27,11 +27,14 @@ export function RideMap({ initialCenter, focus, centerPin, pinLabel, onCenterCha
   route?: LatLng[] | null;
   myLocation?: LatLng | null;
   onLocate?: () => void; locating?: boolean;
+  cars?: LatLng[];              // approximate positions of free cars (~1 km grid)
+  driver?: LatLng | null;       // the assigned driver's live position
+  fit?: boolean;                // fit the map to pickup/destination when shown
 }) {
   const el = useRef<HTMLDivElement>(null);
   const g = useRef<any>(null);
   const map = useRef<any>(null);
-  const objs = useRef<{ pickup?: any; destination?: any; me?: any; line?: any }>({});
+  const objs = useRef<{ pickup?: any; destination?: any; me?: any; line?: any; driver?: any; cars?: any[] }>({});
   const onCenterRef = useRef(onCenterChange); onCenterRef.current = onCenterChange;
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -95,9 +98,21 @@ export function RideMap({ initialCenter, focus, centerPin, pinLabel, onCenterCha
       const b = new google.maps.LatLngBounds();
       b.extend(pickup); b.extend(destination);
       for (const p of route ?? []) b.extend(p);
-      map.current.fitBounds(b, { top: 80, bottom: 40, left: 40, right: 40 });
+      if (fit) map.current.fitBounds(b, { top: 80, bottom: 40, left: 40, right: 40 });
     }
   }, [ready, pickup?.lat, pickup?.lng, destination?.lat, destination?.lng, route, myLocation?.lat, myLocation?.lng, centerPin]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Free cars (approximate) and the assigned driver
+  useEffect(() => {
+    if (!ready) return;
+    const google = g.current; const o = objs.current;
+    for (const m of o.cars ?? []) m.setMap(null);
+    o.cars = (cars ?? []).map((c) => new google.maps.Marker({ map: map.current, position: c, title: 'Available car nearby', zIndex: 2, clickable: false,
+      icon: { path: google.maps.SymbolPath.CIRCLE, scale: 6, fillColor: '#111827', fillOpacity: 0.85, strokeColor: '#fff', strokeWeight: 2 } }));
+    o.driver?.setMap(null); o.driver = null;
+    if (driver) o.driver = new google.maps.Marker({ map: map.current, position: driver, title: 'Your driver', zIndex: 6,
+      icon: { path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW, scale: 6, fillColor: '#111827', fillOpacity: 1, strokeColor: '#FACC15', strokeWeight: 2 } });
+  }, [ready, JSON.stringify(cars ?? []), driver?.lat, driver?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error) return <div className="flex h-full items-center justify-center bg-gray-100 p-6 text-center text-sm text-gray-600">{error}</div>;
 

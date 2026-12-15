@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { ArrowLeftRight, Car, KeyRound, Pencil, Plus } from 'lucide-react';
-import { AvailabilityBadge, Badge, Button, Card, EmptyState, PageHeader, Spinner, Table, Td, QueryError } from '@/components/ui';
+import { ArrowLeftRight, Car, FileCheck2, KeyRound, Pencil, Plus } from 'lucide-react';
+import { AvailabilityBadge, Badge, Button, Card, EmptyState, PageHeader, Segmented, Spinner, Table, Td, QueryError } from '@/components/ui';
 import { FormModal } from '@/components/FormModal';
 import { useLocationFilter } from '@/components/layout/AdminLayout';
 import { useToast } from '@/components/ui/toast';
@@ -11,6 +11,15 @@ import { adminUsers, api, must } from '@/lib/adminApi';
 import { supabase } from '@/lib/supabase';
 import { displayPhone, normalizePhone, pngDate, pngToday } from '@/lib/format';
 import type { DriverBoardRow, Vehicle } from '@/lib/types';
+import { DriverReview, VERIFICATION } from './DriverReview';
+
+type View = 'all' | 'applications' | 'approved' | 'blocked';
+const VIEW_MATCH: Record<View, (d: DriverBoardRow) => boolean> = {
+  all: () => true,
+  applications: (d) => ['pending_verification', 'registration_incomplete'].includes(d.verification_status ?? ''),
+  approved: (d) => d.verification_status === 'approved',
+  blocked: (d) => ['rejected', 'suspended', 'expired_documents'].includes(d.verification_status ?? ''),
+};
 
 type Dialog = null | { kind: 'edit'; d: DriverBoardRow | null } | { kind: 'vehicle' | 'transfer' | 'login'; d: DriverBoardRow };
 
@@ -19,13 +28,18 @@ export default function Drivers() {
   const { isSuperAdmin } = useAuth();
   const toast = useToast();
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [view, setView] = useState<View>('all');
+  const [reviewId, setReviewId] = useState<string | null>(null);
 
   const q = useQuery(async () => {
     let query = supabase.from('driver_board').select('*').order('full_name');
     if (locationId) query = query.eq('location_id', locationId);
     return (await must(query)) as DriverBoardRow[];
   }, [locationId]);
-  useRealtime(['drivers'], q.reload);
+  useRealtime(['drivers', 'driver_documents'], q.reload);
+  const rows = (q.data ?? []).filter(VIEW_MATCH[view]);
+  const pending = (q.data ?? []).filter(VIEW_MATCH.applications).length;
+  const reviewing = (q.data ?? []).find((d) => d.id === reviewId) ?? null;
   const vehicles = useQuery(async () => (await must(supabase.from('vehicles').select('*').order('registration_number'))) as Vehicle[], []);
   const locOpts = locations.map((l) => ({ value: l.id, label: l.name }));
   const today = pngToday();
@@ -35,22 +49,33 @@ export default function Drivers() {
       <PageHeader title="Drivers" subtitle="Managed drivers by operating location"
         actions={isSuperAdmin && <Button icon={<Plus className="h-4 w-4" />} onClick={() => setDialog({ kind: 'edit', d: null })}>Register driver</Button>} />
       <QueryError error={q.error} onRetry={q.reload} />
+      <div className="mb-3 overflow-x-auto">
+        <Segmented value={view} onChange={setView} options={[
+          { value: 'all', label: 'All' },
+          { value: 'applications', label: <>Applications{pending > 0 && <Badge tone="amber" className="ml-1">{pending}</Badge>}</> },
+          { value: 'approved', label: 'Approved' },
+          { value: 'blocked', label: 'Rejected / suspended' },
+        ]} />
+      </div>
       <Card>
         {q.loading && !q.data ? <Spinner /> : (
           <Table head={['Driver', 'Location', 'Phone', 'Vehicle', 'Availability', 'Licence', 'Login', '']}
-            empty={!(q.data ?? []).length && <EmptyState title="No drivers registered" />}>
-            {(q.data ?? []).map((d) => (
+            empty={!rows.length && <EmptyState title={view === 'applications' ? 'No applications waiting' : 'No drivers here'} />}>
+            {rows.map((d) => (
               <tr key={d.id} className={!d.is_active ? 'opacity-50' : ''}>
-                <Td className="font-medium">{d.full_name}{!d.is_active && <Badge className="ml-2">Inactive</Badge>}</Td>
+                <Td className="font-medium">{d.full_name}{!d.is_active && <Badge className="ml-2">Inactive</Badge>}
+                  {d.verification_status && <Badge tone={VERIFICATION[d.verification_status].tone} className="mt-1 block w-fit">{VERIFICATION[d.verification_status].label}</Badge>}</Td>
                 <Td>{locationName(d.location_id)}</Td>
                 <Td>{displayPhone(d.phone)}</Td>
-                <Td>{d.registration_number ? <><span className="font-mono">{d.registration_number}</span><span className="block text-xs text-gray-500">{d.make} {d.model}</span></> : <span className="text-gray-400">None</span>}</Td>
-                <Td><AvailabilityBadge status={d.availability} /></Td>
+                <Td>{d.registration_number ? <><span className="font-mono">{d.registration_number}</span><span className="block text-xs text-gray-500">{d.make} {d.model}{d.service_class_name ? ` · ${d.service_class_name}` : ''}</span></> : <span className="text-gray-400">None</span>}</Td>
+                <Td><AvailabilityBadge status={d.availability} />
+                  {d.availability !== 'offline' && <span className={`block text-xs ${d.gps_fresh ? 'text-green-700' : 'text-amber-700'}`}>{d.gps_fresh ? 'GPS live' : d.gps_at ? 'GPS stale — hidden from customers' : 'No GPS'}</span>}</Td>
                 <Td className="text-xs">{d.licence_number ?? '—'}{d.licence_expiry && <span className={`block ${d.licence_expiry < today ? 'font-semibold text-red-700' : 'text-gray-500'}`}>exp {pngDate(d.licence_expiry)}</span>}</Td>
                 <Td>{d.profile_id ? <Badge tone="green">Active</Badge> : <Badge>None</Badge>}</Td>
                 <Td>
                   {isSuperAdmin && (
                     <div className="flex flex-wrap gap-1">
+                      <IconBtn label="Review" onClick={() => setReviewId(d.id)}><FileCheck2 className="h-4 w-4" /></IconBtn>
                       <IconBtn label="Edit" onClick={() => setDialog({ kind: 'edit', d })}><Pencil className="h-4 w-4" /></IconBtn>
                       <IconBtn label="Vehicle" onClick={() => setDialog({ kind: 'vehicle', d })}><Car className="h-4 w-4" /></IconBtn>
                       <IconBtn label="Transfer" onClick={() => setDialog({ kind: 'transfer', d })}><ArrowLeftRight className="h-4 w-4" /></IconBtn>
@@ -72,11 +97,16 @@ export default function Drivers() {
           ...(dialog?.kind === 'edit' && dialog.d ? [] : [{ name: 'location_id', label: 'Operating location', type: 'select' as const, required: true, options: locOpts }]),
           { name: 'licence_number', label: 'Licence number' },
           { name: 'licence_expiry', label: 'Licence expiry', type: 'date' },
+          { name: 'email', label: 'Email', type: 'email' },
+          { name: 'address', label: 'Address', wide: true },
+          { name: 'emergency_contact_name', label: 'Emergency contact' },
+          { name: 'emergency_contact_phone', label: 'Emergency contact phone', type: 'tel' },
           { name: 'is_active', label: 'Active driver', type: 'checkbox' },
           { name: 'notes', label: 'Notes', type: 'textarea' },
         ]}
         onSubmit={async (v) => {
           if (v.phone) v.phone = normalizePhone(String(v.phone)) ?? v.phone;
+          if (v.emergency_contact_phone) v.emergency_contact_phone = normalizePhone(String(v.emergency_contact_phone)) ?? v.emergency_contact_phone;
           if (dialog?.kind === 'edit' && dialog.d) await must(supabase.from('drivers').update(v).eq('id', dialog.d.id));
           else await must(supabase.from('drivers').insert(v));
           toast('Driver saved'); q.reload();
@@ -110,6 +140,7 @@ export default function Drivers() {
           else await adminUsers({ action: 'create_user', role: 'driver', phone: v.phone, password: v.password, full_name: d.full_name, driver_id: d.id });
           toast('Login saved — share the password with the driver privately'); q.reload();
         }} />
+      <DriverReview driver={reviewing} onClose={() => setReviewId(null)} onChanged={q.reload} />
     </div>
   );
 }

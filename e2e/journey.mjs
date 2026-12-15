@@ -5,6 +5,8 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require('playwright'); // preinstalled globally in CI images; or: npm i -D playwright
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+const sql = (q) => execFileSync('psql', ['-d', process.env.E2E_DB || 'isidispatch_e2e', '-tAX', '-c', q], { encoding: 'utf8' }).trim();
 
 const BASE = process.env.APP_URL || 'http://127.0.0.1:5173';
 const OUT = process.argv[2] || 'e2e/screenshots';
@@ -230,12 +232,14 @@ try {
     await a.getByRole('cell', { name: /IF-POM-000001/ }).first().click();
     await a.getByRole('button', { name: 'Confirm fare' }).click();
     await a.getByLabel('Trip distance (km)').fill('10');
+    // expected value from the database engine (cost-based, this month's fuel) — not hardcoded
+    const want = Number(sql(`select (public.compute_fare_v2(jsonb_build_object('location_id', (select id from locations where code = 'POM'), 'service_class', 'comfort', 'trip_km', 10), null))->>'total'`)).toFixed(2);
     await a.getByRole('button', { name: 'Calculate', exact: true }).click();
-    await a.getByRole('button', { name: 'Use K29.00' }).click();
+    await a.getByRole('button', { name: `Use K${want}` }).click();
     await shot(a, '16-fare-calculator');
     await a.getByRole('dialog').last().getByRole('button', { name: 'Confirm fare' }).click();
     await a.getByText('Fare confirmed').first().waitFor();
-    await a.getByText('K29.00').first().waitFor();
+    await a.getByText(`K${want}`).first().waitFor();
     await a.keyboard.press('Escape');
   });
   await check('dispatcher cannot open admin-only pages', async () => {

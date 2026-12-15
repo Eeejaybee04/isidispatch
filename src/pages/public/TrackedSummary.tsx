@@ -1,6 +1,6 @@
 import { Check, MessageCircle, Phone } from 'lucide-react';
 import { Card, PaymentBadge, StatusBadge, cx } from '@/components/ui';
-import { BOOKING_STATUS, CUSTOMER_STEPS, VEHICLE_CATEGORIES } from '@/lib/constants';
+import { BOOKING_STATUS, CLOSED_STATUSES, CUSTOMER_STEPS, VEHICLE_CATEGORIES } from '@/lib/constants';
 import { displayPhone, pgk, pngDateTime, waLink } from '@/lib/format';
 import { PaymentInstructions } from '@/components/PaymentInstructions';
 import type { TrackedBooking } from '@/lib/types';
@@ -14,6 +14,10 @@ export function shareText(b: TrackedBooking, token: string) {
 
 export function TrackedSummary({ b, token }: { b: TrackedBooking; token: string }) {
   const step = BOOKING_STATUS[b.status].step;
+  const closed = CLOSED_STATUSES.includes(b.status) && b.status !== 'trip_completed';
+  // Customer-chosen driver: request → accept → trip (no dispatch queue steps)
+  const steps = b.driver_selected ? CUSTOMER_STEPS.filter((s) => s !== 'pending' && s !== 'confirmed') : CUSTOMER_STEPS;
+  const label = (s: string) => (b.driver_selected && s === 'assigned' ? 'Request sent' : BOOKING_STATUS[s as keyof typeof BOOKING_STATUS].label);
   const fare = b.confirmed_fare ?? b.estimated_fare;
   const contactWa = b.location.contact_whatsapp;
   return (
@@ -25,15 +29,15 @@ export function TrackedSummary({ b, token }: { b: TrackedBooking; token: string 
           <div className="mt-2 flex flex-wrap gap-2"><StatusBadge status={b.status} />{fare != null && <PaymentBadge status={b.payment_status} />}</div>
           {b.status === 'cancelled' && <p className="mt-2 text-sm text-red-700">This booking was cancelled.</p>}
         </div>
-        {b.status !== 'cancelled' && (
-          <ol className="grid grid-cols-4 gap-1 border-t border-gray-100 px-5 py-4 sm:grid-cols-8">
-            {CUSTOMER_STEPS.map((s) => {
+        {!closed && (
+          <ol className={cx('grid gap-1 border-t border-gray-100 px-5 py-4', steps.length > 6 ? 'grid-cols-4 sm:grid-cols-8' : 'grid-cols-3 sm:grid-cols-6')}>
+            {steps.map((s, i) => {
               const done = BOOKING_STATUS[s].step <= step;
               return (
                 <li key={s} className="flex flex-col items-center text-center">
                   <span className={cx('flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold',
-                    done ? 'bg-brand-600 text-white' : 'bg-gray-200 text-gray-500')}>{done ? <Check className="h-3.5 w-3.5" /> : BOOKING_STATUS[s].step}</span>
-                  <span className={cx('mt-1 text-[10px] leading-tight', done ? 'text-ink' : 'text-gray-400')}>{BOOKING_STATUS[s].label}</span>
+                    done ? 'bg-brand-600 text-white' : 'bg-gray-200 text-gray-500')}>{done ? <Check className="h-3.5 w-3.5" /> : i + 1}</span>
+                  <span className={cx('mt-1 text-[10px] leading-tight', done ? 'text-ink' : 'text-gray-400')}>{label(s)}</span>
                 </li>
               );
             })}
@@ -52,8 +56,9 @@ export function TrackedSummary({ b, token }: { b: TrackedBooking; token: string 
             ['Passengers', b.passengers],
             [b.confirmed_fare != null ? 'Confirmed fare' : 'Estimated fare', fare != null ? pgk(fare) : 'Dispatch will confirm'],
             ...(b.estimated_pickup_at ? [['Estimated pickup', pngDateTime(b.estimated_pickup_at)]] : []),
-            ...(b.driver_name ? [['Driver', b.driver_name]] : []),
-            ...(b.vehicle ? [['Vehicle', <>
+            ...(b.service_class ? [['Ride', b.service_class]] : []),
+            ...(b.driver_name && !closed ? [['Driver', b.driver_name]] : []),
+            ...(b.vehicle && !closed ? [['Vehicle', <>
               <span className="font-mono font-semibold">{b.vehicle.registration}</span>
               <span className="block text-xs text-gray-500">{[b.vehicle.colour, b.vehicle.make, b.vehicle.model, VEHICLE_CATEGORIES[b.vehicle.category]].filter(Boolean).join(' · ')}</span>
             </>]] : []),
@@ -63,7 +68,7 @@ export function TrackedSummary({ b, token }: { b: TrackedBooking; token: string 
         </dl>
       </Card>
 
-      {b.status !== 'cancelled' && b.payment_status !== 'paid' && (
+      {!closed && b.payment_status !== 'paid' && !(b.driver_selected && b.status === 'assigned') && (
         <PaymentInstructions method={b.payment_method} reference={b.reference}
           amountDue={fare != null ? Number(fare) - Number(b.amount_paid ?? 0) : null} />
       )}

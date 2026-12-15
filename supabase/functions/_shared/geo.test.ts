@@ -40,3 +40,20 @@ describe('trip route', () => {
   });
   it('fails without a route', () => { expect(() => parseTripRoute({ routes: [] })).toThrow(); });
 });
+
+import { driversToPickupBody, pickupLegsFromMatrix } from './geo';
+describe('driver pickup matrix', () => {
+  it('builds one origin per driver and one destination', () => {
+    const b = driversToPickupBody([{ lat: -9.4, lng: 147.1 }, { lat: -9.5, lng: 147.2 }], { lat: -9.44, lng: 147.18 });
+    expect(b.origins).toHaveLength(2);
+    expect(b.destinations).toHaveLength(1);
+  });
+  it('maps elements back to drivers and skips missing routes', () => {
+    const legs = pickupLegsFromMatrix([
+      { originIndex: 1, destinationIndex: 0, distanceMeters: 2500, duration: '420s' },
+      { originIndex: 0, destinationIndex: 0, condition: 'ROUTE_NOT_FOUND' },
+    ], 2);
+    expect(legs[0]).toBeNull();
+    expect(legs[1]).toEqual({ km: 2.5, minutes: 7 });
+  });
+});

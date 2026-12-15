@@ -10,7 +10,7 @@
 // estimated as straight line × road factor and the fare stays an estimate),
 // ALLOWED_ORIGIN. SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are automatic.
 import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
-import { estimatedLegs, isLatLng, legsFromMatrix, parseTripRoute, routeMatrixBody, TRIP_ROUTE_FIELDS, tripRouteBody, type LatLng, type Legs } from '../_shared/geo.ts';
+import { driversToPickupBody, estimatedLegs, isLatLng, pickupLegsFromMatrix, legsFromMatrix, parseTripRoute, routeMatrixBody, TRIP_ROUTE_FIELDS, tripRouteBody, type LatLng, type Legs } from '../_shared/geo.ts';
 import { clientIp, cors, json } from '../_shared/http.ts';
 
 const CATEGORIES = ['sedan', 'suv', 'van', 'minibus', 'ute', 'other'];
@@ -21,7 +21,7 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
 
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-  let body: { location_id?: string; pickup?: LatLng; destination?: LatLng; vehicle_category?: string; vehicle_categories?: string[]; service_classes?: string[]; booking_type?: string };
+  let body: { location_id?: string; pickup?: LatLng; destination?: LatLng; vehicle_category?: string; vehicle_categories?: string[]; service_classes?: string[]; booking_type?: string; include_drivers?: boolean; passengers?: number };
   try { body = await req.json(); } catch { return json({ error: 'Invalid request' }, 400); }
   const { location_id, pickup, destination } = body;
   if (!location_id || !isLatLng(pickup) || !isLatLng(destination)) return json({ error: 'Pickup and destination pins are required' }, 400);
@@ -51,12 +51,12 @@ Deno.serve(async (req) => {
 
   let legs: Legs; let source: 'google' | 'estimate' = 'estimate'; let routePolyline: string | null = null;
   const key = Deno.env.get('GOOGLE_MAPS_SERVER_KEY');
+  const google = (url: string, fields: string, body: unknown) => fetch(url, {
+    method: 'POST', signal: AbortSignal.timeout(8000), body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key!, 'X-Goog-FieldMask': fields },
+  }).then(async (res) => { if (!res.ok) throw new Error(`Google Routes ${res.status}: ${(await res.text()).slice(0, 200)}`); return res.json(); });
   try {
     if (!key) throw new Error('no key');
-    const google = (url: string, fields: string, body: unknown) => fetch(url, {
-      method: 'POST', signal: AbortSignal.timeout(8000), body: JSON.stringify(body),
-      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': fields },
-    }).then(async (res) => { if (!res.ok) throw new Error(`Google Routes ${res.status}: ${(await res.text()).slice(0, 200)}`); return res.json(); });
 
     // The customer's trip: road distance, time and the route shape to draw on the map.
     const [trip, matrix] = await Promise.all([
@@ -90,5 +90,62 @@ Deno.serve(async (req) => {
   }
   // Backwards compatible: a single category returns the quote itself.
   if (!list) return json(quotes[0]);
-  return json({ route_polyline: routePolyline, distance_source: source, trip_km: legs.tripKm, trip_minutes: legs.tripMinutes, quotes });
+
+  // Real available drivers, each with their own pickup ETA and upfront fare.
+  // Only for rides now with a Google route — never estimated or invented.
+  let drivers: unknown[] = [];
+  let driversNote: string | null = null;
+  if (body.include_drivers) {
+    if (bookingType !== 'ride_now') driversNote = 'scheduled';
+    else if (source !== 'google') driversNote = 'no_route';
+    else {
+      const passengers = Math.min(Math.max(Number(body.passengers) || 1, 1), 60);
+      const { data: found, error: fErr } = await db.rpc('find_available_drivers', { p: {
+        location_id, pickup_lat: pickup.lat, pickup_lng: pickup.lng, passengers } });
+      if (fErr) return json({ error: 'Could not load available drivers' }, 500);
+      type Candidate = { driver_id: string; vehicle_id: string; lat: number; lng: number; straight_km: number;
+        photo_path: string | null; vehicle: { photo_path: string | null } & Record<string, unknown>; [k: string]: unknown };
+      const cands = (found ?? []) as Candidate[];
+      if (cands.length) {
+        let pick: ({ km: number; minutes: number | null } | null)[];
+        try {
+          const m = await google('https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix',
+            'originIndex,destinationIndex,distanceMeters,duration,condition',
+            driversToPickupBody(cands.map((c) => ({ lat: Number(c.lat), lng: Number(c.lng) })), pickup));
+          pick = pickupLegsFromMatrix(m, cands.length);
+        } catch (e) {
+          console.error('Driver matrix failed, using straight line:', (e as Error).message);
+          pick = cands.map((c) => ({ km: Number(c.straight_km) * Number(ctx.road_factor || 1.4), minutes: null }));
+        }
+        const base = Deno.env.get('SUPABASE_URL')!;
+        for (let i = 0; i < cands.length; i++) {
+          const c = cands[i]; const leg = pick[i];
+          if (!leg) continue;   // no road from this driver to the pickup
+          const pickupMinutes = leg.minutes ?? Math.round(leg.km / 30 * 60);
+          const { data: q, error } = await db.rpc('create_fare_quote', { p: {
+            location_id, driver_id: c.driver_id, vehicle_id: c.vehicle_id, booking_type: bookingType,
+            pickup_lat: pickup.lat, pickup_lng: pickup.lng, destination_lat: destination.lat, destination_lng: destination.lng,
+            trip_km: legs.tripKm, trip_minutes: legs.tripMinutes, pickup_km: leg.km, pickup_minutes: pickupMinutes,
+            return_km: legs.returnKm, distance_source: source, client_ip: ip } });
+          if (error) { console.error('Driver quote failed:', error.message); continue; }
+          let photo: string | null = null;
+          if (c.photo_path) {
+            const { data: signed } = await db.storage.from('driver-documents').createSignedUrl(c.photo_path, 3600);
+            photo = signed?.signedUrl ?? null;
+          }
+          // exact driver positions never leave the server
+          const { lat: _lat, lng: _lng, straight_km: _s, photo_path: _p, vehicle_id: _v, ...pub } = c;
+          drivers.push({ ...pub, photo_url: photo,
+            vehicle: { ...c.vehicle, photo_path: undefined,
+                       photo_url: c.vehicle.photo_path ? `${base}/storage/v1/object/public/vehicle-photos/${c.vehicle.photo_path}` : null },
+            pickup_km: Math.round(leg.km * 10) / 10, pickup_minutes: Math.max(1, Math.round(pickupMinutes)),
+            quote_id: q.quote_id, total: q.total, expires_at: q.expires_at, quote: q });
+        }
+        drivers = (drivers as { pickup_minutes: number }[]).sort((a, b) => a.pickup_minutes - b.pickup_minutes);
+      }
+      if (!drivers.length) driversNote = 'none_available';
+    }
+  }
+  return json({ route_polyline: routePolyline, distance_source: source, trip_km: legs.tripKm, trip_minutes: legs.tripMinutes, quotes,
+                ...(body.include_drivers ? { drivers, drivers_note: driversNote } : {}) });
 });

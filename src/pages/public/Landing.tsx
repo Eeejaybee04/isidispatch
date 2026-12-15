@@ -266,7 +266,9 @@ export default function Landing() {
           ].map(([t, d, msg]) => (
             <div key={t} className="rounded-2xl bg-brand-900 p-6 text-white">
               <p className="text-xl font-bold">{t}</p><p className="mt-2 text-sm text-emerald-50/90">{d}</p>
-              {s.company_whatsapp
+              {t === 'Drive with IsiFleets'
+                ? <Link to="/drive/apply" className="mt-4 inline-flex items-center gap-2 rounded-full bg-amber-400 px-4 py-2 text-sm font-bold text-brand-900" data-testid="apply-link">Apply to drive</Link>
+                : s.company_whatsapp
                 ? <a href={waLink(s.company_whatsapp, msg)} target="_blank" rel="noreferrer" className="mt-4 inline-flex items-center gap-2 rounded-full bg-amber-400 px-4 py-2 text-sm font-bold text-brand-900"><MessageCircle className="h-4 w-4" /> Talk to us on WhatsApp</a>
                 : s.company_phone && <p className="mt-4 text-sm font-semibold">Call {s.company_phone}</p>}
             </div>

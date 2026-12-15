@@ -179,7 +179,10 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/functions/v1/fare-quote') {
       // Stand-in for the fare-quote Edge Function: estimated legs, priced by the real DB function.
       const b = JSON.parse(body || '{}');
-      const cats = Array.isArray(b.vehicle_categories) ? b.vehicle_categories : [b.vehicle_category || 'sedan'];
+      const reqs = Array.isArray(b.service_classes) ? b.service_classes.map((c) => ({ service_class: c }))
+        : Array.isArray(b.vehicle_categories) ? b.vehicle_categories.map((c) => ({ vehicle_category: c }))
+        : [{ vehicle_category: b.vehicle_category || 'sedan' }];
+      const list = Array.isArray(b.service_classes) || Array.isArray(b.vehicle_categories);
       const mid = { lat: b.pickup.lat, lng: b.destination.lng };  // fake road shape with a bend
       const polyline = encodePolyline([b.pickup, mid, b.destination]);
       const out = await withRole({ headers: { authorization: '' }, socket: req.socket }, async (c) => {
@@ -187,17 +190,34 @@ const server = http.createServer(async (req, res) => {
         const ctx = (await c.query('select public.quote_context($1) j', [b.location_id])).rows[0].j;
         const depot = ctx.depot_lat != null ? { lat: Number(ctx.depot_lat), lng: Number(ctx.depot_lng) } : null;
         const legs = estimatedLegs(b.pickup, b.destination, depot, Number(ctx.road_factor));
+        const base = { location_id: b.location_id, booking_type: b.booking_type,
+          pickup_lat: b.pickup.lat, pickup_lng: b.pickup.lng, destination_lat: b.destination.lat, destination_lng: b.destination.lng,
+          trip_km: legs.tripKm, trip_minutes: 12, return_km: legs.returnKm, distance_source: 'google' };
         const quotes = [];
-        for (const cat of cats) {
-          quotes.push({ ...(await c.query('select public.create_fare_quote($1::jsonb) j', [JSON.stringify({
-            location_id: b.location_id, vehicle_category: cat, booking_type: b.booking_type,
-            pickup_lat: b.pickup.lat, pickup_lng: b.pickup.lng, destination_lat: b.destination.lat, destination_lng: b.destination.lng,
-            trip_km: legs.tripKm, trip_minutes: 12, pickup_deadhead_km: legs.pickupDeadheadKm, return_km: legs.returnKm,
-            distance_source: 'google' })])).rows[0].j, route_polyline: polyline });
+        for (const r of reqs) {
+          quotes.push({ ...(await c.query('select public.create_fare_quote($1::jsonb) j', [JSON.stringify({ ...base, ...r })])).rows[0].j, route_polyline: polyline });
         }
-        return Array.isArray(b.vehicle_categories)
-          ? { route_polyline: polyline, distance_source: 'google', trip_km: legs.tripKm, trip_minutes: 12, quotes }
-          : quotes[0];
+        if (!list) return quotes[0];
+        const result = { route_polyline: polyline, distance_source: 'google', trip_km: legs.tripKm, trip_minutes: 12, quotes };
+        if (b.include_drivers) {
+          const drivers = [];
+          if (b.booking_type === 'ride_now' || !b.booking_type) {
+            const found = (await c.query('select public.find_available_drivers($1::jsonb) j', [JSON.stringify({
+              location_id: b.location_id, pickup_lat: b.pickup.lat, pickup_lng: b.pickup.lng, passengers: b.passengers || 1 })])).rows[0].j;
+            for (const d of found) {
+              const km = Math.round(Number(d.straight_km) * 1.4 * 10) / 10; const mins = Math.max(1, Math.round(km / 30 * 60));
+              const q = (await c.query('select public.create_fare_quote($1::jsonb) j', [JSON.stringify({ ...base,
+                driver_id: d.driver_id, vehicle_id: d.vehicle_id, pickup_km: km, pickup_minutes: mins })])).rows[0].j;
+              const { lat, lng, straight_km, photo_path, vehicle_id, ...pub } = d;
+              drivers.push({ ...pub, photo_url: null, vehicle: { ...d.vehicle, photo_url: null }, pickup_km: km, pickup_minutes: mins,
+                quote_id: q.quote_id, total: q.total, expires_at: q.expires_at, quote: q });
+            }
+          }
+          drivers.sort((x, y) => x.pickup_minutes - y.pickup_minutes);
+          result.drivers = drivers;
+          result.drivers_note = b.booking_type === 'scheduled' ? 'scheduled' : drivers.length ? null : 'none_available';
+        }
+        return result;
       });
       res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
       return res.end(JSON.stringify(out));

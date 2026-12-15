@@ -98,8 +98,18 @@ grant all on public.driver_locations to service_role;
 alter table public.bookings
   add column driver_selected_by_customer boolean not null default false,
   add column reservation_expires_at      timestamptz,
-  add column pickup_pin                  text check (pickup_pin ~ '^[0-9]{4}$'),
   add column pickup_verified_at          timestamptz;
+
+-- Pickup PINs live apart from bookings so drivers (who can read their bookings)
+-- never see them; only the customer's tracking link shows the PIN.
+create table public.booking_pins (
+  booking_id  uuid primary key references public.bookings(id),
+  pin         text not null check (pin ~ '^[0-9]{4}$'),
+  created_at  timestamptz not null default now()
+);
+alter table public.booking_pins enable row level security;   -- no policies: functions only
+revoke all on public.booking_pins from anon, authenticated;
+grant all on public.booking_pins to service_role;
 
 -- Declined / expired requests are final, like cancellations.
 create or replace function public.tg_bookings_guard()
@@ -158,6 +168,12 @@ begin
   if sc.id is null or not sc.is_active then reason := 'Vehicle has no active service class'; return; end if;
   if veh.seating_capacity < coalesce(p_passengers, 1) then reason := 'Not enough seats'; return; end if;
 end $$;
+
+-- First name shown to customers (labels such as "[DEMO]" are skipped).
+create or replace function public._first_name(p_full text)
+returns text language sql immutable as $$
+  select coalesce(nullif(split_part(trim(regexp_replace(coalesce(p_full, ''), '\[[^]]*\]|\([^)]*\)', ' ', 'g')), ' ', 1), ''), trim(p_full))
+$$;
 
 create or replace function public._gps_fresh(p_driver uuid)
 returns boolean language sql stable security definer set search_path = public as $$
@@ -380,7 +396,7 @@ begin
     from (
       select jsonb_build_object(
                'driver_id', d.id, 'vehicle_id', v.id,
-               'first_name', split_part(trim(d.full_name), ' ', 1),
+               'first_name', public._first_name(d.full_name),
                'verified', true,
                'rating', d.rating_avg, 'rating_count', d.rating_count,
                'trips', (select count(*) from public.bookings b where b.driver_id = d.id and b.status = 'trip_completed'),
@@ -445,9 +461,11 @@ begin
   begin
     update public.bookings set status = 'assigned', driver_id = d.id, vehicle_id = q.vehicle_id, assigned_at = now(),
            confirmed_fare = q.total, fare_confirmed_at = coalesce(fare_confirmed_at, now()),
-           driver_selected_by_customer = true, reservation_expires_at = now() + make_interval(secs => v_secs),
-           pickup_pin = lpad(floor(random() * 10000)::int::text, 4, '0')
+           driver_selected_by_customer = true, reservation_expires_at = now() + make_interval(secs => v_secs)
      where id = b.id;
+    insert into public.booking_pins(booking_id, pin)
+    values (b.id, lpad(floor(random() * 10000)::int::text, 4, '0'))
+    on conflict (booking_id) do nothing;
   exception when unique_violation then
     perform public._err('This driver has just been booked by someone else. Please choose another driver.');
   end;
@@ -582,7 +600,8 @@ begin
      and v.payment_status <> 'paid' then
     perform public._err('Waiting for the customer''s payment to be confirmed');
   end if;
-  if p_status in ('passenger_picked_up', 'trip_completed') and v.pickup_pin is not null and v.pickup_verified_at is null
+  if p_status in ('passenger_picked_up', 'trip_completed') and v.pickup_verified_at is null
+     and exists (select 1 from public.booking_pins where booking_id = v.id)
      and v_driver is not null and v.driver_id = v_driver then
     perform public._err('Enter the passenger''s 4-digit pickup PIN first');
   end if;
@@ -604,13 +623,17 @@ end $$;
 -- DRIVER: confirm the passenger's PIN and start the trip.
 create or replace function public.confirm_pickup(p_booking uuid, p_pin text)
 returns public.bookings language plpgsql volatile security definer set search_path = public as $$
-declare v public.bookings; v_driver uuid := public.current_driver_id();
+declare v public.bookings; v_driver uuid := public.current_driver_id(); v_pin text;
 begin
   if v_driver is null then perform public._err('Not authorised'); end if;
   select * into v from public.bookings where id = p_booking for update;
   if v.id is null or v.driver_id is distinct from v_driver then perform public._err('Booking not found'); end if;
   if v.status not in ('driver_en_route', 'driver_arrived') then perform public._err('You can only start the trip at the pickup'); end if;
-  if v.pickup_pin is not null and v.pickup_pin is distinct from trim(p_pin) then
+  select pin into v_pin from public.booking_pins where booking_id = v.id;
+  if (select count(*) from public.booking_status_history where booking_id = v.id and event = 'pin_failed') >= 5 then
+    perform public._err('Too many wrong PINs. Please call IsiFleets dispatch.');
+  end if;
+  if v_pin is not null and v_pin is distinct from trim(p_pin) then
     perform public._log(v.id, 'pin_failed', v.status, v.status, v_driver, 'Wrong pickup PIN entered');
     perform public._err('That PIN is not correct. Ask the passenger for the PIN on their booking.');
   end if;
@@ -657,12 +680,14 @@ returns jsonb language sql stable security definer set search_path = public as $
     'driver_selected', b.driver_selected_by_customer,
     'reservation_expires_at', b.reservation_expires_at,
     'cancel_reason', case when b.status in ('declined', 'expired', 'cancelled') then b.cancel_reason end,
-    'pickup_pin', case when b.status in ('assigned','accepted','driver_en_route','driver_arrived') then b.pickup_pin end,
+    'pickup_pin', case when b.status in ('assigned','accepted','driver_en_route','driver_arrived')
+                       then (select pin from public.booking_pins where booking_id = b.id) end,
+    'pin_required', exists (select 1 from public.booking_pins where booking_id = b.id),
     'service_class', (select sc.name from public.service_classes sc where sc.id = coalesce(b.service_class_id, v.service_class_id)),
     'location', jsonb_build_object('name', l.name, 'code', l.code,
                                    'contact_phone', l.contact_phone, 'contact_whatsapp', l.contact_whatsapp),
     'driver_name', case when b.status in ('assigned','accepted','driver_en_route','driver_arrived','passenger_picked_up','trip_completed')
-                        then case when b.driver_selected_by_customer then split_part(trim(d.full_name), ' ', 1) else d.full_name end end,
+                        then case when b.driver_selected_by_customer then public._first_name(d.full_name) else d.full_name end end,
     'vehicle', case when b.status in ('assigned','accepted','driver_en_route','driver_arrived','passenger_picked_up','trip_completed')
                     then jsonb_build_object('registration', v.registration_number, 'make', v.make, 'model', v.model,
                                             'colour', v.colour, 'category', v.category) end,
@@ -705,13 +730,21 @@ end $$;
 
 -- Driver board: verification and GPS freshness for dispatch.
 drop view public.driver_board;
+-- Staff screens can tell whether a GPS fix is fresh without reading settings directly.
+create or replace function public.gps_is_fresh(p_at timestamptz)
+returns boolean language sql stable security definer set search_path = public as $$
+  select p_at > now() - make_interval(secs => public.setting_num('driver_gps_stale_seconds', 120)::int)
+$$;
+revoke execute on function public.gps_is_fresh(timestamptz) from public, anon;
+grant execute on function public.gps_is_fresh(timestamptz) to authenticated, service_role;
+
 create view public.driver_board with (security_invoker = true) as
 select d.*, va.vehicle_id, v.registration_number, v.make, v.model, v.colour, v.category, v.seating_capacity,
        v.status as vehicle_status,
        (select b.id from public.bookings b where b.driver_id = d.id
          and b.status in ('assigned','accepted','driver_en_route','driver_arrived','passenger_picked_up') limit 1) as active_booking_id,
        dl.lat as gps_lat, dl.lng as gps_lng, dl.recorded_at as gps_at,
-       (dl.recorded_at > now() - make_interval(secs => public.setting_num('driver_gps_stale_seconds', 120)::int)) as gps_fresh,
+       public.gps_is_fresh(dl.recorded_at) as gps_fresh,
        sc.name as service_class_name
 from public.drivers d
 left join public.vehicle_assignments va on va.driver_id = d.id and va.ended_at is null

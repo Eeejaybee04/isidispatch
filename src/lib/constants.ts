@@ -12,7 +12,10 @@ export const BOOKING_STATUS: Record<BookingStatus, { label: string; tone: Tone; 
   passenger_picked_up: { label: 'Passenger Picked Up', tone: 'green', step: 7 },
   trip_completed: { label: 'Trip Completed', tone: 'green', step: 8 },
   cancelled: { label: 'Cancelled', tone: 'red', step: 0 },
+  declined: { label: 'Driver Declined', tone: 'red', step: 0 },
+  expired: { label: 'Request Expired', tone: 'red', step: 0 },
 };
+export const CLOSED_STATUSES: BookingStatus[] = ['trip_completed', 'cancelled', 'declined', 'expired'];
 export const LIVE_STATUSES: BookingStatus[] = ['assigned', 'accepted', 'driver_en_route', 'driver_arrived', 'passenger_picked_up'];
 export const QUEUE_STATUSES: BookingStatus[] = ['pending', 'confirmed'];
 export const CUSTOMER_STEPS: BookingStatus[] = ['pending', 'confirmed', 'assigned', 'accepted', 'driver_en_route', 'driver_arrived', 'passenger_picked_up', 'trip_completed'];

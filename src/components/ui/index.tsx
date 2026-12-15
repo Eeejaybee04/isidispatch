@@ -71,9 +71,9 @@ export function Field({ label, hint, error, required, children, className }: {
   );
 }
 
-export function Card({ className, children, title, actions }: { className?: string; children: ReactNode; title?: ReactNode; actions?: ReactNode }) {
+export function Card({ className, children, title, actions, ...rest }: { className?: string; children: ReactNode; title?: ReactNode; actions?: ReactNode; 'data-testid'?: string }) {
   return (
-    <section className={cx('rounded-xl bg-white shadow-sm ring-1 ring-gray-200', className)}>
+    <section {...rest} className={cx('rounded-xl bg-white shadow-sm ring-1 ring-gray-200', className)}>
       {(title || actions) && (
         <header className="flex items-center justify-between gap-3 border-b border-gray-100 px-4 py-3">
           <h2 className="text-sm font-semibold text-ink">{title}</h2>
@@ -119,9 +119,9 @@ export function EmptyState({ icon, title, children }: { icon?: ReactNode; title:
   );
 }
 
-export function Alert({ tone = 'red', children, className }: { tone?: 'red' | 'amber' | 'green' | 'blue'; children: ReactNode; className?: string }) {
+export function Alert({ tone = 'red', children, className, ...rest }: { tone?: 'red' | 'amber' | 'green' | 'blue'; children: ReactNode; className?: string; 'data-testid'?: string }) {
   const t = { red: 'bg-red-50 text-red-800 ring-red-200', amber: 'bg-amber-50 text-amber-900 ring-amber-200', green: 'bg-emerald-50 text-emerald-900 ring-emerald-200', blue: 'bg-blue-50 text-blue-900 ring-blue-200' }[tone];
-  return <div role={tone === 'red' ? 'alert' : 'status'} className={cx('rounded-lg px-3 py-2 text-sm ring-1 ring-inset', t, className)}>{children}</div>;
+  return <div {...rest} role={tone === 'red' ? 'alert' : 'status'} className={cx('rounded-lg px-3 py-2 text-sm ring-1 ring-inset', t, className)}>{children}</div>;
 }
 
 export function StatCard({ label, value, icon, tone = 'default', hint }: {

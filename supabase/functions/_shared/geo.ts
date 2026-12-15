@@ -70,3 +70,21 @@ export function parseTripRoute(json: { routes?: { distanceMeters?: number; durat
   const secs = r.duration ? Number(r.duration.replace('s', '')) : NaN;
   return { km: r.distanceMeters / 1000, minutes: Number.isFinite(secs) ? Math.round(secs / 6) / 10 : null, polyline: r.polyline?.encodedPolyline ?? null };
 }
+
+/** computeRouteMatrix request: every candidate driver → the pickup (one call). */
+export function driversToPickupBody(drivers: LatLng[], pickup: LatLng) {
+  const wp = (p: LatLng) => ({ waypoint: { location: { latLng: { latitude: p.lat, longitude: p.lng } } } });
+  return { origins: drivers.map(wp), destinations: [wp(pickup)], travelMode: 'DRIVE', routingPreference: 'TRAFFIC_UNAWARE' };
+}
+
+/** Road km and minutes per origin index; null where Google found no route. */
+export function pickupLegsFromMatrix(elements: MatrixElement[], count: number): ({ km: number; minutes: number | null } | null)[] {
+  const out: ({ km: number; minutes: number | null } | null)[] = Array.from({ length: count }, () => null);
+  for (const e of elements ?? []) {
+    const i = e.originIndex ?? 0;
+    if (i >= count || e.condition === 'ROUTE_NOT_FOUND' || e.distanceMeters == null) continue;
+    const secs = e.duration ? Number(e.duration.replace('s', '')) : NaN;
+    out[i] = { km: e.distanceMeters / 1000, minutes: Number.isFinite(secs) ? Math.round(secs / 6) / 10 : null };
+  }
+  return out;
+}

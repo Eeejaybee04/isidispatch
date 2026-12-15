@@ -124,7 +124,7 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string | null
           </Section>
 
           {/* Action panels */}
-          <FarePanel open={panel === 'fare'} onClose={() => setPanel(null)} fare={fare ?? b.estimated_fare} eta={b.estimated_pickup_at} locationId={b.location_id} category={b.vehicle_category}
+          <FarePanel open={panel === 'fare'} onClose={() => setPanel(null)} fare={fare ?? b.estimated_fare} eta={b.estimated_pickup_at} locationId={b.location_id} category={b.vehicle_category} serviceClassId={b.service_class_id ?? null}
             onSave={(f, eta) => run(() => api.confirmBooking(b.id, f, eta), 'Fare confirmed')} />
           <AssignPanel open={panel === 'assign'} onClose={() => setPanel(null)} booking={b}
             onAssign={(driver, vehicle, f, eta) => run(() => api.assignBooking(b.id, driver, vehicle, f, eta), 'Driver assigned — driver notified')} />
@@ -196,20 +196,25 @@ const Row = ({ k, children }: { k: string; children: ReactNode }) => (
 );
 const Sub = ({ children }: { children: ReactNode }) => <span className="block text-xs text-gray-500">{children}</span>;
 
-function FarePanel({ open, onClose, fare, eta, onSave, locationId, category }: {
+function FarePanel({ open, onClose, fare, eta, onSave, locationId, category, serviceClassId }: {
   open: boolean; onClose: () => void; fare: number | null; eta: string | null; onSave: (f: number, eta: string | null) => void;
-  locationId: string; category: string | null;
+  locationId: string; category: string | null; serviceClassId: string | null;
 }) {
   const [f, setF] = useState(fare != null ? String(fare) : '');
   const [e, setE] = useState(isoToPngLocalInput(eta));
-  const [calc, setCalc] = useState({ km: '', pickupKm: '', returnKm: '', out: false, category: category ?? 'sedan' });
+  const classes = useQuery(async () => open ? (await must(supabase.from('service_classes').select('id, code, name, is_active').order('sort_order'))) as { id: string; code: string; name: string; is_active: boolean }[] : [], [open]);
+  // A booking made before service classes existed is priced as the class matching its body type.
+  const bodyClass = category === 'van' || category === 'minibus' ? 'xl' : 'comfort';
+  const [calc, setCalc] = useState({ km: '', pickupKm: '', returnKm: '', out: false, cls: serviceClassId ?? '' });
+  const cls = calc.cls || classes.data?.find((c) => c.code === bodyClass)?.id || classes.data?.[0]?.id || '';
   const [result, setResult] = useState<FareBreakdown | null>(null);
   const [calcError, setCalcError] = useState<string | null>(null);
   async function calculate() {
     setCalcError(null);
     try {
-      setResult(await rpc<FareBreakdown>('simulate_fare', { p_location: locationId, p_category: calc.category,
-        p_trip_km: Number(calc.km), p_pickup_deadhead_km: Number(calc.pickupKm || 0), p_return_km: Number(calc.returnKm || 0), p_out_of_town: calc.out }));
+      setResult(await rpc<FareBreakdown>('simulate_fare_v2', { p: { location_id: locationId, service_class_id: cls,
+        trip_km: Number(calc.km), pickup_km: calc.pickupKm === '' ? null : Number(calc.pickupKm),
+        return_km: Number(calc.returnKm || 0), out_of_town: calc.out } }));
     } catch (x) { setResult(null); setCalcError((x as Error).message); }
   }
   return (
@@ -221,13 +226,13 @@ function FarePanel({ open, onClose, fare, eta, onSave, locationId, category }: {
           <p className="mb-2 text-xs text-gray-500">Uses this month’s fuel price and your pricing settings, capped at the ICCC maximum. Check the km in Google Maps.</p>
           <div className="grid grid-cols-2 gap-2">
             <Field label="Trip distance (km)"><Input type="number" min="0" step="0.1" value={calc.km} onChange={(x) => setCalc({ ...calc, km: x.target.value })} /></Field>
-            <Field label="Vehicle"><Select value={calc.category} onChange={(x) => setCalc({ ...calc, category: x.target.value })}>
-              {Object.entries(VEHICLE_CATEGORIES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
-            <Field label="Depot → pickup (km)"><Input type="number" min="0" step="0.1" value={calc.pickupKm} onChange={(x) => setCalc({ ...calc, pickupKm: x.target.value })} /></Field>
+            <Field label="Service class"><Select value={cls} onChange={(x) => setCalc({ ...calc, cls: x.target.value })}>
+              {(classes.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}{c.is_active ? '' : ' (off)'}</option>)}</Select></Field>
+            <Field label="Driver → pickup (km)" hint="Empty = standard pickup allowance"><Input type="number" min="0" step="0.1" value={calc.pickupKm} onChange={(x) => setCalc({ ...calc, pickupKm: x.target.value })} /></Field>
             <Field label="Destination → depot (km)"><Input type="number" min="0" step="0.1" value={calc.returnKm} onChange={(x) => setCalc({ ...calc, returnKm: x.target.value })} /></Field>
           </div>
           <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-brand-600" checked={calc.out} onChange={(x) => setCalc({ ...calc, out: x.target.checked })} /> Destination is out of town (charge return to depot)</label>
-          <Button size="sm" variant="secondary" className="mt-2" disabled={!calc.km} onClick={calculate}>Calculate</Button>
+          <Button size="sm" variant="secondary" className="mt-2" disabled={!calc.km || !cls} onClick={calculate}>Calculate</Button>
           {calcError && <Alert className="mt-2">{calcError}</Alert>}
           {result && (
             <div className="mt-2 space-y-2">

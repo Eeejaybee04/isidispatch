@@ -1,7 +1,7 @@
 export type AppRole = 'super_admin' | 'dispatcher' | 'driver' | 'vehicle_owner';
 export type BookingStatus =
   | 'pending' | 'confirmed' | 'assigned' | 'accepted' | 'driver_en_route'
-  | 'driver_arrived' | 'passenger_picked_up' | 'trip_completed' | 'cancelled';
+  | 'driver_arrived' | 'passenger_picked_up' | 'trip_completed' | 'cancelled' | 'declined' | 'expired';
 export type PaymentStatus = 'unpaid' | 'awaiting_verification' | 'partially_paid' | 'paid' | 'refunded';
 export type PaymentMethod = 'card' | 'mobile_banking' | 'kina_qr' | 'bsp_pay_link' | 'cash' | 'bank_transfer' | 'bsp_pay' | 'eftpos' | 'corporate_account' | 'other';
 export type BookingSource = 'website' | 'phone' | 'whatsapp' | 'facebook' | 'walk_in' | 'corporate';
@@ -25,6 +25,8 @@ export interface Zone { id: string; location_id: string; name: string; descripti
 export interface Profile { id: string; full_name: string; phone: string | null; role: AppRole | null; is_active: boolean }
 
 export interface Booking {
+  driver_selected_by_customer?: boolean; reservation_expires_at?: string | null; pickup_verified_at?: string | null;
+  service_class_id?: string | null;
   id: string; reference: string; location_id: string; customer_id: string | null;
   customer_name: string; customer_phone: string | null; pickup_location: string; pickup_landmark: string | null;
   pickup_zone_id: string | null; destination: string; destination_zone_id: string | null; passengers: number;
@@ -47,6 +49,13 @@ export interface FareBreakdown {
   fuel_cost_per_km: number; cost_per_km: number; lines: FareLine[]; calculated: number; rounded: number;
   minimum_applied: boolean; regulated_cap: number | null; capped: boolean;
   distance_source?: 'google' | 'estimate'; depot?: string | null;
+  // cost-based pricing
+  pricing_model?: 'per_km' | 'cost_based'; currency?: string;
+  service_class?: { id: string; code: string; name: string };
+  pickup_km?: number; charged_pickup_km?: number; repositioning_km?: number; operating_km?: number; duty_minutes?: number;
+  operating_cost?: number; cost_with_contingency?: number; required?: number;
+  allocation?: { management_fee_pct: number; management_fee: number; owner_allocation: number; payment_fees: number;
+                 owner_margin_pct: number; owner_surplus: number };
 }
 export interface FareQuote extends FareBreakdown { quote_id: string; expires_at: string; location_id: string; route_polyline?: string | null }
 
@@ -54,16 +63,26 @@ export interface Driver {
   id: string; profile_id: string | null; location_id: string; full_name: string; phone: string | null;
   licence_number: string | null; licence_expiry: string | null; availability: DriverAvailability;
   is_active: boolean; notes: string | null;
+  email?: string | null; address?: string | null; emergency_contact_name?: string | null; emergency_contact_phone?: string | null;
+  verification_status?: DriverVerification; verification_note?: string | null; applied_at?: string | null;
+  rating_avg?: number | null; rating_count?: number;
+}
+export type DriverVerification = 'registration_incomplete' | 'pending_verification' | 'approved' | 'rejected' | 'suspended' | 'expired_documents';
+export interface DriverDocument {
+  id: string; driver_id: string; doc_type: 'profile_photo' | 'national_id' | 'drivers_licence' | 'police_clearance' | 'permit' | 'other';
+  storage_path: string; expires_on: string | null; status: 'pending' | 'approved' | 'rejected'; note: string | null; created_at: string;
 }
 export interface DriverBoardRow extends Driver {
   vehicle_id: string | null; registration_number: string | null; make: string | null; model: string | null;
   colour: string | null; category: VehicleCategory | null; seating_capacity: number | null;
   vehicle_status: VehicleStatus | null; active_booking_id: string | null;
+  gps_lat?: number | null; gps_lng?: number | null; gps_at?: string | null; gps_fresh?: boolean | null; service_class_name?: string | null;
 }
 export interface Vehicle {
   id: string; location_id: string; owner_id: string | null; registration_number: string; make: string; model: string;
   year: number | null; colour: string | null; category: VehicleCategory; seating_capacity: number; status: VehicleStatus;
   registration_expiry: string | null; insurance_expiry: string | null; management_fee_percent: number; notes: string | null;
+  service_class_id?: string | null; litres_per_100km?: number | null; fuel_type?: 'petrol' | 'diesel' | null; photo_path?: string | null;
 }
 export interface VehicleOwner {
   id: string; full_name: string; phone: string | null; email: string | null; bank_name: string | null;
@@ -100,7 +119,7 @@ export interface PublicLocation {
   contact_whatsapp: string | null; operating_hours: Record<string, { open: string; close: string }>;
   is_open_now: boolean; zones: { id: string; name: string }[];
   center_lat: number | null; center_lng: number | null; distance_pricing: boolean;
-  ride_types?: { category: VehicleCategory; seats: number; vehicles: number }[];
+  ride_types?: RideType[];
   fuel?: { petrol: number | null; diesel: number | null; effective_from: string | null };
 }
 export interface BookingOptions { locations: PublicLocation[]; settings: Record<string, unknown> }
@@ -114,9 +133,26 @@ export interface TrackedBooking {
   driver_name: string | null;
   vehicle: { registration: string; make: string; model: string; colour: string | null; category: VehicleCategory } | null;
   can_cancel: boolean; timeline: { status: BookingStatus; at: string }[];
+  driver_selected?: boolean; reservation_expires_at?: string | null; cancel_reason?: string | null; pickup_pin?: string | null;
+  service_class?: string | null; location_id?: string;
+  pickup_lat?: number | null; pickup_lng?: number | null; destination_lat?: number | null; destination_lng?: number | null;
+  driver_position?: { lat: number; lng: number; heading: number | null; at: string } | null;
 }
 
+export interface RideType { id: string; code: string; name: string; description: string | null; seats: number; vehicles: number }
+export interface AvailableDriver {
+  driver_id: string; first_name: string; verified: boolean; rating: number | null; rating_count: number; trips: number; photo_url: string | null;
+  vehicle: { make: string; model: string; colour: string | null; year: number | null; seats: number; photo_url: string | null };
+  service_class: { id: string; code: string; name: string };
+  pickup_km: number; pickup_minutes: number; quote_id: string; total: number; expires_at: string; quote: FareQuote;
+}
 export interface RideQuotes {
   route_polyline: string | null; distance_source: 'google' | 'estimate';
   trip_km: number; trip_minutes: number | null; quotes: FareQuote[];
+  drivers?: AvailableDriver[]; drivers_note?: 'scheduled' | 'no_route' | 'none_available' | null;
+}
+export interface ServiceClass {
+  id: string; code: string; name: string; description: string | null; sort_order: number; is_active: boolean;
+  litres_per_100km: number; fuel_type: 'petrol' | 'diesel'; wear_per_km: number | null; labour_per_minute: number | null;
+  base_cost: number | null; minimum_fare: number | null; owner_margin_pct: number | null; management_fee_pct: number | null;
 }
