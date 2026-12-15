@@ -130,14 +130,13 @@ export default function RideFlow({ options }: { options: BookingOptions }) {
   const rideTypes: RideType[] = loc.ride_types?.length ? loc.ride_types
     : [{ id: 'comfort', code: 'comfort', name: 'Isi Comfort', description: null, seats: 4, vehicles: 0 }];
 
-  // Approximate free cars on the map (refreshed every minute while choosing a pickup)
+  // Approximate free cars on the map (~1 km accuracy — exact idle positions are never public), refreshed every 30 s
   useEffect(() => {
-    if (step === 'ride') return;
     let live = true;
-    const load = () => getNearbyCars(loc.id).then((r) => { if (live) setCars(r.cells); }).catch(() => {});
-    load(); const id = setInterval(load, 60000);
+    const load = () => { if (document.visibilityState === 'visible') getNearbyCars(loc.id).then((r) => { if (live) setCars(r.cells); }).catch(() => {}); };
+    load(); const id = setInterval(load, 30000);
     return () => { live = false; clearInterval(id); };
-  }, [loc.id, step]);
+  }, [loc.id]);
 
   // ---- Real available drivers (rides now) and prices per service class
   async function loadRides(p: Place, d: Place, pax = passengers) {
@@ -332,7 +331,7 @@ export default function RideFlow({ options }: { options: BookingOptions }) {
           onCenterChange={(p) => { if (step !== 'ride') setCenter(p); }}
           pickup={pickup?.pos} destination={step === 'ride' ? destination?.pos : null}
           route={step === 'ride' ? route : null} myLocation={me} onLocate={() => locate()} locating={locating}
-          cars={step === 'ride' ? [] : cars} />
+          cars={cars} />
         {gpsNote && step === 'pickup' && <p className="absolute inset-x-3 top-3 mr-14 rounded-xl bg-white/95 p-2 text-xs text-amber-900 shadow">{gpsNote}</p>}
         {searchError && step === 'destination' && <p className="absolute inset-x-3 top-3 mr-14 rounded-xl bg-white/95 p-2 text-xs text-amber-900 shadow">{searchError}</p>}
       </div>

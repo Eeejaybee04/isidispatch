@@ -14,6 +14,8 @@ export const FAKE_GOOGLE = () => {
   class Geocoder { async geocode(req) {
       if (req.location) return { results: [{ types: ['route'], formatted_address: `Pinned street ${req.location.lat.toFixed(3)}, Port Moresby, Papua New Guinea` }] };
       return { results: [{ formatted_address: `${req.address}, Port Moresby, Papua New Guinea`, geometry: { location: new LatLng(-9.47, 147.20) } }] }; } }
-  window.google = { maps: { Map, Marker, LatLngBounds, Geocoder, LatLng, Polyline, SymbolPath: { CIRCLE: 0 } } };
+  class Size { constructor(w, h) { this.width = w; this.height = h; } }
+  class Point { constructor(x, y) { this.x = x; this.y = y; } }
+  window.google = { maps: { Map, Marker, LatLngBounds, Geocoder, LatLng, Polyline, Size, Point, SymbolPath: { CIRCLE: 0, FORWARD_CLOSED_ARROW: 1 } } };
   window.__fakePan = (lat, lng) => window.__fakeMap.panTo({ lat, lng });
 };

@@ -102,16 +102,22 @@ export function RideMap({ initialCenter, focus, centerPin, pinLabel, onCenterCha
     }
   }, [ready, pickup?.lat, pickup?.lng, destination?.lat, destination?.lng, route, myLocation?.lat, myLocation?.lng, centerPin]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Free cars (approximate) and the assigned driver
+  // Free cars (approximate, ~1 km) and the assigned driver (exact, pointing the way it is driving)
+  const lastDriver = useRef<{ pos: LatLng; heading: number } | null>(null);
   useEffect(() => {
     if (!ready) return;
     const google = g.current; const o = objs.current;
     for (const m of o.cars ?? []) m.setMap(null);
-    o.cars = (cars ?? []).map((c) => new google.maps.Marker({ map: map.current, position: c, title: 'Available car nearby', zIndex: 2, clickable: false,
-      icon: { path: google.maps.SymbolPath.CIRCLE, scale: 6, fillColor: '#111827', fillOpacity: 0.85, strokeColor: '#fff', strokeWeight: 2 } }));
+    o.cars = (cars ?? []).map((c, i) => new google.maps.Marker({ map: map.current, position: c, title: 'Available car nearby (approximate)', zIndex: 2, clickable: false,
+      icon: carIcon(google, CAR_FREE, 30, (i * 67) % 360) }));
     o.driver?.setMap(null); o.driver = null;
-    if (driver) o.driver = new google.maps.Marker({ map: map.current, position: driver, title: 'Your driver', zIndex: 6,
-      icon: { path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW, scale: 6, fillColor: '#111827', fillOpacity: 1, strokeColor: '#FACC15', strokeWeight: 2 } });
+    if (driver) {
+      const prev = lastDriver.current;
+      const moved = prev && (Math.abs(prev.pos.lat - driver.lat) > 1e-5 || Math.abs(prev.pos.lng - driver.lng) > 1e-5);
+      const heading = moved ? bearing(prev!.pos, driver) : prev?.heading ?? 0;
+      lastDriver.current = { pos: driver, heading };
+      o.driver = new google.maps.Marker({ map: map.current, position: driver, title: 'Your driver', zIndex: 6, icon: carIcon(google, CAR_MINE, 44, heading) });
+    }
   }, [ready, JSON.stringify(cars ?? []), driver?.lat, driver?.lng]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error) return <div className="flex h-full items-center justify-center bg-gray-100 p-6 text-center text-sm text-gray-600">{error}</div>;
@@ -151,4 +157,30 @@ export function RideMap({ initialCenter, focus, centerPin, pinLabel, onCenterCha
       </div>
     </div>
   );
+}
+
+// ---------------------------------------------------------------------------
+// Top-down car icon (original artwork), rotated to the direction of travel.
+const CAR_FREE = { body: '#1F2937', glass: '#9CA3AF', light: '#F9FAFB' };
+const CAR_MINE = { body: '#13734D', glass: '#D1FAE5', light: '#FACC15' };
+function carSvg(c: typeof CAR_FREE, rotate: number) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+<g transform="rotate(${Math.round(rotate)} 24 24)">
+<ellipse cx="24" cy="25" rx="11" ry="20" fill="#000" opacity="0.25"/>
+<rect x="14" y="5" width="20" height="38" rx="8" fill="${c.body}" stroke="#fff" stroke-width="2"/>
+<path d="M17 15 Q24 11 31 15 L30 21 L18 21 Z" fill="${c.glass}"/>
+<path d="M18 33 L30 33 L31 37 Q24 39.5 17 37 Z" fill="${c.glass}" opacity="0.85"/>
+<rect x="18" y="22" width="12" height="10" rx="2" fill="${c.body}" stroke="${c.glass}" stroke-width="0.8" opacity="0.9"/>
+<circle cx="17.5" cy="7.5" r="1.6" fill="${c.light}"/><circle cx="30.5" cy="7.5" r="1.6" fill="${c.light}"/>
+</g></svg>`;
+}
+function carIcon(google: any, c: typeof CAR_FREE, size: number, rotate: number) {
+  return { url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(carSvg(c, rotate)),
+    scaledSize: new google.maps.Size(size, size), anchor: new google.maps.Point(size / 2, size / 2) };
+}
+function bearing(a: LatLng, b: LatLng) {
+  const r = Math.PI / 180;
+  const y = Math.sin((b.lng - a.lng) * r) * Math.cos(b.lat * r);
+  const x = Math.cos(a.lat * r) * Math.sin(b.lat * r) - Math.sin(a.lat * r) * Math.cos(b.lat * r) * Math.cos((b.lng - a.lng) * r);
+  return (Math.atan2(y, x) / r + 360) % 360;
 }

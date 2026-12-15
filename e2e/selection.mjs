@@ -81,6 +81,13 @@ try {
     await c.getByTestId('check-again').click();
     await c.getByTestId('driver-0').waitFor();
   });
+  await check('free drivers show as car icons at an approximate position only (~1 km)', async () => {
+    await c.waitForFunction(() => (window.__markers || []).some((m) => !m.removed && /Available car/.test(m.o.title) && /^data:image\/svg/.test(m.o.icon?.url)), null, { timeout: 40000 });
+    const pos = await c.evaluate(() => (window.__markers || []).filter((m) => !m.removed && /Available car/.test(m.o.title)).map((m) => m.o.position));
+    const exact = sql(`select dl.lat || ',' || dl.lng from driver_locations dl join drivers d on d.id = dl.driver_id where d.full_name = '[DEMO] Driver Peter'`);
+    if (pos.some((p) => `${p.lat},${p.lng}` === exact)) throw new Error('exact idle driver position exposed');
+    if (!pos.every((p) => Math.abs(p.lat * 100 - Math.round(p.lat * 100)) < 1e-6)) throw new Error('positions not rounded: ' + JSON.stringify(pos));
+  });
 
   let price;
   await check('customer sees the real online driver with first name, vehicle, ETA and fare', async () => {
@@ -141,10 +148,14 @@ try {
     await c.getByTestId('pickup-pin').waitFor({ timeout: 15000 });
     await shot(c, '35-pickup-pin');
   });
+  await check('after accepting, the customer sees their driver as a car icon', async () => {
+    await d.getByRole('button', { name: 'Start pickup' }).click();
+    await d.getByText(/on the way|en route|Started/i).first().waitFor().catch(() => {});
+    await c.waitForFunction(() => (window.__markers || []).some((m) => !m.removed && m.o.title === 'Your driver' && /^data:image\/svg/.test(m.o.icon?.url)), null, { timeout: 30000 });
+  });
   await check('trip cannot start without the PIN; a wrong PIN is refused; the right PIN starts it', async () => {
     const pin = (await c.getByTestId('pickup-pin').locator('p.font-mono').textContent()).trim();
     if (!/^\d{4}$/.test(pin)) throw new Error('PIN: ' + pin);
-    await d.getByRole('button', { name: 'Start pickup' }).click();
     await d.getByTestId('pin-entry').getByRole('button', { name: 'I have arrived' }).click();
     await d.getByText('Marked as arrived').waitFor();
     if (await d.getByRole('button', { name: 'Passenger picked up' }).count()) throw new Error('trip can start without PIN');
