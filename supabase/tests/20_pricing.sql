@@ -12,6 +12,9 @@
 reset role;
 select id as pom from public.locations where code = 'POM' \gset
 select id as wwk from public.locations where code = 'WWK' \gset
+-- The original per-km rule versions (cost-based versions are tested in 21_cost_pricing.sql)
+select id as pom_pk from public.pricing_rules where location_id = (select id from public.locations where code = 'POM') and pricing_model = 'per_km' order by effective_from limit 1 \gset
+select id as wwk_pk from public.pricing_rules where location_id = (select id from public.locations where code = 'WWK') and pricing_model = 'per_km' order by effective_from limit 1 \gset
 
 create function test.service() returns void language plpgsql as $$
 begin
@@ -26,29 +29,29 @@ grant execute on all functions in schema test to service_role;
 -- 10 km sedan, no depot travel:
 --   fuel/km 6.196×0.08 = 0.49568; cost/km 1.69568; trip 16.9568; sub 21.9568
 --   +10 % 2.19568 = 24.15248; +20 % 4.830496 = 28.982976 → K29 (cap 72)
-select test.ok((public.compute_fare(:'pom', 'sedan', 10, null, 0, 0, false) ->> 'total')::numeric = 29,
+select test.ok((public.compute_fare(:'pom', 'sedan', 10, null, 0, 0, false, :'pom_pk') ->> 'total')::numeric = 29,
   'compute_fare: 10 km in town = K29');
-select test.ok((public.compute_fare(:'pom', 'sedan', 10, null, 0, 0, false) -> 'fuel' ->> 'price_per_litre')::numeric = 6.196,
+select test.ok((public.compute_fare(:'pom', 'sedan', 10, null, 0, 0, false, :'pom_pk') -> 'fuel' ->> 'price_per_litre')::numeric = 6.196,
   'compute_fare uses the current ICCC petrol price');
 -- 40 km out of town, 12 km depot→pickup (NOT charged by default — the commute
 -- share covers it), 30 km back to depot (charged for out-of-town trips):
 --   return 30 × 1.69568 = 50.8704; trip 67.8272; sub 123.6976
 --   ×1.1 = 136.06736; ×1.2 = 163.280832 → K164 (cap 273)
-select test.ok((public.compute_fare(:'pom', 'sedan', 40, null, 12, 30, true) ->> 'total')::numeric = 164,
+select test.ok((public.compute_fare(:'pom', 'sedan', 40, null, 12, 30, true, :'pom_pk') ->> 'total')::numeric = 164,
   'compute_fare: out-of-town return charged, depot→pickup not charged by default = K164');
-select test.ok((public.compute_fare(:'pom', 'sedan', 40, null, 12, 30, false) ->> 'total')::numeric < 179,
+select test.ok((public.compute_fare(:'pom', 'sedan', 40, null, 12, 30, false, :'pom_pk') ->> 'total')::numeric < 179,
   'return trip not charged when destination is inside the city');
 -- Regulated cap: 2 km trip with a 100 km out-of-town return → capped at 5 + 6.70×2 = K18.40
 select test.ok((select (j ->> 'total')::numeric = 18.40 and (j ->> 'capped')::boolean
-                from (select public.compute_fare(:'pom', 'sedan', 2, null, 0, 100, true) j) x),
+                from (select public.compute_fare(:'pom', 'sedan', 2, null, 0, 100, true, :'pom_pk') j) x),
   'fare never exceeds the ICCC maximum taxi fare (K18.40 for 2 km)');
 -- Minimum fare K10 vs cap for 0.5 km (5 + 3.35 = 8.35): cap wins
-select test.ok((public.compute_fare(:'pom', 'sedan', 0.5, null, 0, 0, false) ->> 'total')::numeric = 8.35,
+select test.ok((public.compute_fare(:'pom', 'sedan', 0.5, null, 0, 0, false, :'pom_pk') ->> 'total')::numeric = 8.35,
   'minimum fare is still limited by the regulated cap');
 -- Diesel van uses diesel price 6.6901 and 12 L/100km: fuel/km 0.802812
-select test.ok((public.compute_fare(:'pom', 'van', 10, null, 0, 0, false) -> 'fuel' ->> 'type') = 'diesel',
+select test.ok((public.compute_fare(:'pom', 'van', 10, null, 0, 0, false, :'pom_pk') -> 'fuel' ->> 'type') = 'diesel',
   'van is priced on diesel');
-select test.ok((public.compute_fare(:'wwk', 'sedan', 10, null, 0, 0, false) -> 'fuel' ->> 'price_per_litre')::numeric = 6.5135,
+select test.ok((public.compute_fare(:'wwk', 'sedan', 10, null, 0, 0, false, :'wwk_pk') -> 'fuel' ->> 'price_per_litre')::numeric = 6.5135,
   'Wewak uses its own ICCC price');
 
 -- ---------------------------------------------------------------- quotes & permissions
@@ -63,8 +66,11 @@ select test.service();
 -- Port Moresby centre -9.4438,147.1803. Destination ~44 km west → out of town.
 select public.create_fare_quote(jsonb_build_object('location_id', :'pom', 'vehicle_category', 'sedan',
   'pickup_lat', -9.4438, 'pickup_lng', 147.1803, 'destination_lat', -9.40, 'destination_lng', 146.78,
-  'trip_km', 40, 'trip_minutes', 55, 'pickup_deadhead_km', 12, 'return_km', 30, 'distance_source', 'google')) as q1 \gset
-select test.ok((:'q1'::jsonb ->> 'total')::numeric = 164 and (:'q1'::jsonb ->> 'out_of_town')::boolean, 'quote detects out-of-town destination and prices K164');
+  'trip_km', 40, 'trip_minutes', 55, 'pickup_km', 12, 'return_km', 30, 'distance_source', 'google')) as q1 \gset
+-- Cost-based (Isi Comfort, 10 L/100 km petrol 6.196): P 12 km, R = max(20 % × 40, 30 km return) = 30 → 82 km
+--   fuel 50.8072 + wear 36.90 + labour (55 + 24 + 60 min) × 0.30 = 41.70 + base 5 = 134.4072
+--   ×1.1 = 147.84792; ÷ 0.68 = 217.42 → K218
+select test.ok((:'q1'::jsonb ->> 'total')::numeric = 218 and (:'q1'::jsonb ->> 'out_of_town')::boolean, 'quote detects out-of-town destination and prices K218');
 select public.create_fare_quote(jsonb_build_object('location_id', :'pom', 'vehicle_category', 'sedan',
   'pickup_lat', -9.4438, 'pickup_lng', 147.1803, 'destination_lat', -9.47, 'destination_lng', 147.20,
   'trip_km', 10, 'distance_source', 'estimate')) as q2 \gset
@@ -80,7 +86,7 @@ select public.create_public_booking(jsonb_build_object('location_id', :'pom', 'c
   'customer_phone', '72220001', 'pickup_location', 'Pinned pickup', 'pickup_lat', -9.4438, 'pickup_lng', 147.1803,
   'destination', 'Out of town', 'fare_quote_id', :'q1'::jsonb ->> 'quote_id')) as mb \gset
 select test.ok((:'mb'::jsonb ->> 'status') = 'confirmed', 'map quote booking is confirmed with an upfront fare');
-select test.ok((public.get_booking_by_token(:'mb'::jsonb ->> 'tracking_token') ->> 'confirmed_fare')::numeric = 164, 'customer sees the upfront fare K164');
+select test.ok((public.get_booking_by_token(:'mb'::jsonb ->> 'tracking_token') ->> 'confirmed_fare')::numeric = 218, 'customer sees the upfront fare K218');
 select test.fails(format($$select public.create_public_booking(jsonb_build_object('location_id', %L, 'customer_name', 'Reuse', 'customer_phone', '72220002', 'pickup_location', 'x pickup', 'destination', 'y dest', 'fare_quote_id', %L))$$, :'pom', :'q1'::jsonb ->> 'quote_id'),
   'already used', 'a quote cannot be used twice');
 select test.fails(format($$select public.create_public_booking(jsonb_build_object('location_id', %L, 'customer_name', 'Wrong', 'customer_phone', '72220003', 'pickup_location', 'x pickup', 'destination', 'y dest', 'fare_quote_id', %L))$$, :'wwk', :'q2'::jsonb ->> 'quote_id'),
@@ -141,7 +147,7 @@ insert into public.pricing_rules(location_id, flag_fall, running_cost_per_km, mi
 select location_id, 6, running_cost_per_km, minimum_fare, city_radius_km, consumption, fuel_types, true, 5, 6.7, auth.uid()
 from public.pricing_rules where location_id = :'pom' order by effective_from desc limit 1;
 select test.ok((public.current_pricing_rule(:'pom')).flag_fall = 6, 'admin can publish a new pricing version');
-select test.ok((select count(*) from public.pricing_rules where location_id = :'pom') = 2, 'old pricing version is kept for history');
+select test.ok((select count(*) from public.pricing_rules where location_id = :'pom') = 3, 'old pricing versions are kept for history');
 select test.ok((public.simulate_fare(:'pom', 'sedan', 10, 0, 0, false) ->> 'total')::numeric > 0, 'admin fare simulator works');
 reset role;
 select test.login('wwk.disp@demo.test');
@@ -172,9 +178,9 @@ select test.ok((select role = 'dispatcher' from public.profiles p join auth.user
 
 -- Ride types offered per location + payment method on public bookings
 select test.anon('203.0.113.90');
-select test.ok((select (l -> 'ride_types') @> '[{"category":"sedan"}]'::jsonb and (l -> 'ride_types') @> '[{"category":"van","seats":12}]'::jsonb
+select test.ok((select (l -> 'ride_types') @> '[{"code":"comfort"}]'::jsonb and (l -> 'ride_types') @> '[{"code":"xl","seats":12}]'::jsonb
                 from jsonb_array_elements(public.get_booking_options() -> 'locations') l where l ->> 'code' = 'POM'),
-  'booking options list the vehicle types Port Moresby runs (sedan, van 12 seats)');
+  'booking options list the service classes Port Moresby runs (Comfort, XL 12 seats)');
 select public.create_public_booking_v2(jsonb_build_object('location_id', :'wwk', 'customer_name', 'Pay Method', 'customer_phone', '72229999',
   'pickup_location', 'Pinned pickup', 'destination', 'Pinned destination', 'payment_method', 'bsp_pay')) as pm \gset
 select test.fails(format($$select public.create_public_booking_v2(jsonb_build_object('location_id', %L, 'customer_name', 'X', 'customer_phone', '72229998', 'pickup_location', 'aa', 'destination', 'bb', 'payment_method', 'bitcoin'))$$, :'wwk'),

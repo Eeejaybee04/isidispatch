@@ -14,21 +14,26 @@ import { estimatedLegs, isLatLng, legsFromMatrix, parseTripRoute, routeMatrixBod
 import { clientIp, cors, json } from '../_shared/http.ts';
 
 const CATEGORIES = ['sedan', 'suv', 'van', 'minibus', 'ute', 'other'];
+const CLASS_CODE = /^[a-z][a-z0-9_]{1,30}$/;
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
 
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-  let body: { location_id?: string; pickup?: LatLng; destination?: LatLng; vehicle_category?: string; vehicle_categories?: string[]; booking_type?: string };
+  let body: { location_id?: string; pickup?: LatLng; destination?: LatLng; vehicle_category?: string; vehicle_categories?: string[]; service_classes?: string[]; booking_type?: string };
   try { body = await req.json(); } catch { return json({ error: 'Invalid request' }, 400); }
   const { location_id, pickup, destination } = body;
   if (!location_id || !isLatLng(pickup) || !isLatLng(destination)) return json({ error: 'Pickup and destination pins are required' }, 400);
-  // One quote per requested vehicle type (the ride list), or a single category.
-  const categories = Array.isArray(body.vehicle_categories)
-    ? [...new Set(body.vehicle_categories.filter((c) => CATEGORIES.includes(c)))].slice(0, 6)
-    : [CATEGORIES.includes(body.vehicle_category ?? '') ? body.vehicle_category! : 'sedan'];
-  if (!categories.length) categories.push('sedan');
+  // One quote per requested service class (the ride list). Older clients send
+  // vehicle body types, which the database maps to a class.
+  const list = Array.isArray(body.service_classes) || Array.isArray(body.vehicle_categories);
+  const requests: Record<string, string>[] = Array.isArray(body.service_classes)
+    ? [...new Set(body.service_classes.filter((c) => typeof c === 'string' && CLASS_CODE.test(c)))].slice(0, 10).map((c) => ({ service_class: c }))
+    : Array.isArray(body.vehicle_categories)
+      ? [...new Set(body.vehicle_categories.filter((c) => CATEGORIES.includes(c)))].slice(0, 6).map((c) => ({ vehicle_category: c }))
+      : [{ vehicle_category: CATEGORIES.includes(body.vehicle_category ?? '') ? body.vehicle_category! : 'sedan' }];
+  if (!requests.length) requests.push({ service_class: 'comfort' });
   const bookingType = body.booking_type === 'scheduled' ? 'scheduled' : 'ride_now';
 
   // Rate limit per IP (protects the Google Maps bill).
@@ -72,17 +77,18 @@ Deno.serve(async (req) => {
   }
 
   const quotes = [];
-  for (const category of categories) {
+  for (const r of requests) {
+    // No driver chosen yet: the pricing rule's assumed pickup distance is used.
     const { data: quote, error } = await db.rpc('create_fare_quote', { p: {
-      location_id, vehicle_category: category, booking_type: bookingType,
+      location_id, ...r, booking_type: bookingType,
       pickup_lat: pickup.lat, pickup_lng: pickup.lng, destination_lat: destination.lat, destination_lng: destination.lng,
-      trip_km: legs.tripKm, trip_minutes: legs.tripMinutes, pickup_deadhead_km: legs.pickupDeadheadKm,
+      trip_km: legs.tripKm, trip_minutes: legs.tripMinutes,
       return_km: legs.returnKm, distance_source: source, client_ip: ip,
     } });
     if (error) return json({ error: error.message }, 400);
     quotes.push({ ...quote, route_polyline: routePolyline });
   }
   // Backwards compatible: a single category returns the quote itself.
-  if (!Array.isArray(body.vehicle_categories)) return json(quotes[0]);
+  if (!list) return json(quotes[0]);
   return json({ route_polyline: routePolyline, distance_source: source, trip_km: legs.tripKm, trip_minutes: legs.tripMinutes, quotes });
 });

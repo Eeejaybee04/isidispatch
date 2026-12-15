@@ -57,8 +57,8 @@ join public.vehicle_owners o on o.full_name = v.owner
 on conflict (registration_number) do nothing;
 
 -- Demo drivers (no login yet — link via Admin → Drivers → "Create login")
-insert into public.drivers(location_id, full_name, phone, licence_number, licence_expiry, notes)
-select l.id, d.name, d.phone, d.lic, current_date + 400, '[DEMO]'
+insert into public.drivers(location_id, full_name, phone, licence_number, licence_expiry, notes, verification_status)
+select l.id, d.name, d.phone, d.lic, current_date + 400, '[DEMO]', 'approved'
 from (values
   ('POM', '[DEMO] Driver Peter', '67571000001', 'DEMO-L-001'),
   ('POM', '[DEMO] Driver Grace', '67571000002', 'DEMO-L-002'),
