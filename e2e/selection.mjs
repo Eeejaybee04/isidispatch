@@ -55,16 +55,6 @@ try {
   await check('an offline driver is not offered to customers', async () => {
     if (Number(sql(`select count(*) from driver_locations dl join drivers d on d.id = dl.driver_id where d.full_name = '[DEMO] Driver Peter'`)) !== 0) throw new Error('offline driver has a stored position');
   });
-  await check('driver goes online — GPS is required and sent', async () => {
-    await d.goto(BASE + '/driver');
-    await d.getByTestId('go-online').click();
-    await d.getByTestId('gps-status').filter({ hasText: /GPS|location/i }).waitFor();
-    await d.waitForFunction(() => true);
-    for (let i = 0; i < 20 && sql(`select count(*) from driver_locations dl join drivers d on d.id = dl.driver_id where d.full_name = '[DEMO] Driver Peter'`) === '0'; i++) await d.waitForTimeout(250);
-    if (sql(`select availability from drivers where full_name = '[DEMO] Driver Peter'`) !== 'available') throw new Error('driver not available');
-    await shot(d, '30-driver-online');
-  });
-
   async function pickRoute() {
     await c.goto(BASE + '/book');
     await c.getByTestId('map').waitFor();
@@ -74,6 +64,24 @@ try {
     await c.getByTestId('destination-label').filter({ hasText: 'Pinned street' }).waitFor();
     await c.getByRole('button', { name: 'Confirm destination' }).click();
   }
+  await check('customer waiting with no driver free sees an honest notice', async () => {
+    await pickRoute();
+    await c.getByTestId('no-drivers').waitFor();
+  });
+  await check('driver goes online — GPS is required and sent', async () => {
+    await d.goto(BASE + '/driver');
+    await d.getByTestId('go-online').click();
+    await d.getByTestId('gps-status').filter({ hasText: /GPS|location/i }).waitFor();
+    await d.waitForFunction(() => true);
+    for (let i = 0; i < 20 && sql(`select count(*) from driver_locations dl join drivers d on d.id = dl.driver_id where d.full_name = '[DEMO] Driver Peter'`) === '0'; i++) await d.waitForTimeout(250);
+    if (sql(`select availability from drivers where full_name = '[DEMO] Driver Peter'`) !== 'available') throw new Error('driver not available');
+    await shot(d, '30-driver-online');
+  });
+  await check('the waiting customer sees the driver appear without starting over ("Check again" / 20 s refresh)', async () => {
+    await c.getByTestId('check-again').click();
+    await c.getByTestId('driver-0').waitFor();
+  });
+
   let price;
   await check('customer sees the real online driver with first name, vehicle, ETA and fare', async () => {
     await pickRoute();

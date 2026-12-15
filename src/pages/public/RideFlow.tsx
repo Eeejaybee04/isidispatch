@@ -162,6 +162,13 @@ export default function RideFlow({ options }: { options: BookingOptions }) {
   }
   // Started with both pins (e.g. "choose another driver" from the tracking page)
   useEffect(() => { if (start.pickup && start.destination) loadRides(start.pickup, start.destination); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // While no driver is free, look again every 20 s so a driver who comes online appears without the customer starting over.
+  const waitingForDrivers = step === 'ride' && !scheduled && rides?.drivers_note === 'none_available';
+  useEffect(() => {
+    if (!waitingForDrivers || !pickup || !destination) return;
+    const id = setInterval(() => { if (document.visibilityState === 'visible' && !submitting) loadRides(pickup, destination); }, 20000);
+    return () => clearInterval(id);
+  }, [waitingForDrivers, pickup, destination, submitting]); // eslint-disable-line react-hooks/exhaustive-deps
   // Ride now ⇄ schedule changes what can be offered
   const firstRide = useRef(true);
   useEffect(() => {
@@ -433,7 +440,9 @@ export default function RideFlow({ options }: { options: BookingOptions }) {
                 ) : (
                   <>
                     {rides.drivers_note === 'none_available' && (
-                      <Alert tone="amber" data-testid="no-drivers">No drivers are free near you right now. You can still send a request — IsiFleets will assign the next verified driver and show you who it is — or schedule for later.</Alert>
+                      <Alert tone="amber" data-testid="no-drivers">No drivers are free near you right now — we keep checking every 20 seconds.{' '}
+                        <button type="button" className="font-semibold underline" disabled={ridesLoading} onClick={() => pickup && destination && loadRides(pickup, destination)} data-testid="check-again">Check again</button>
+                        {' '}You can also send a request — IsiFleets will assign the next verified driver and show you who it is — or schedule for later.</Alert>
                     )}
                     {rides.drivers_note === 'scheduled' && <p className="text-sm text-gray-600">Choose your ride. IsiFleets reserves a verified driver for your pickup time and shows you who it is.</p>}
                     {rides.drivers_note === 'no_route' && <Alert tone="amber">We couldn't map the road route right now, so drivers can't be shown. Send a request and dispatch will confirm your fare.</Alert>}
