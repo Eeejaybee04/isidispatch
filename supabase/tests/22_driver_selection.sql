@@ -95,9 +95,20 @@ update public.driver_locations set recorded_at = now() where driver_id = :'app_i
 select test.anon();
 select test.fails(format($$select public.find_available_drivers(jsonb_build_object('location_id', %L, 'pickup_lat', -9.0, 'pickup_lng', 147.0))$$, :'tst'),
   'permission denied', 'the public cannot read driver positions');
-select test.ok((public.nearby_cars(:'tst') ->> 'count')::int = 1
-           and (public.nearby_cars(:'tst') -> 'cells' -> 0 ->> 'lat')::numeric = -9.01, 'home map shows only rounded car positions');
+select public.nearby_cars(:'tst') as cars \gset
 reset role;
+select dl.lat as real_lat, dl.lng as real_lng from public.driver_locations dl where dl.driver_id = :'app_id' \gset
+select test.ok((:'cars'::jsonb ->> 'count')::int = 1
+           and (:'cars'::jsonb -> 'cells' -> 0 ->> 'lat')::numeric <> :'real_lat'::numeric
+           and (:'cars'::jsonb -> 'cells' -> 0 ->> 'lng')::numeric <> :'real_lng'::numeric
+           and public.haversine_km(:'real_lat'::numeric, :'real_lng'::numeric,
+                 (:'cars'::jsonb -> 'cells' -> 0 ->> 'lat')::numeric, (:'cars'::jsonb -> 'cells' -> 0 ->> 'lng')::numeric) <= 0.25,
+  'home map shows cars on a ~300 m grid: never the exact spot, never more than ~250 m off');
+update public.settings set value = '1000' where key = 'nearby_car_precision_m';
+select test.ok(public.haversine_km(:'real_lat'::numeric, :'real_lng'::numeric,
+                 (public.nearby_cars(:'tst') -> 'cells' -> 0 ->> 'lat')::numeric, (public.nearby_cars(:'tst') -> 'cells' -> 0 ->> 'lng')::numeric) <= 0.75,
+  'map precision is an admin setting');
+update public.settings set value = '300' where key = 'nearby_car_precision_m';
 
 -- ---------------------------------------------------------------- choose a driver
 create function test.driver_quote(p_loc uuid, p_driver uuid, p_vehicle uuid, p_source text default 'google') returns jsonb

@@ -81,12 +81,14 @@ try {
     await c.getByTestId('check-again').click();
     await c.getByTestId('driver-0').waitFor();
   });
-  await check('free drivers show as car icons at an approximate position only (~1 km)', async () => {
+  await check('free drivers show as car icons at an approximate position only (~300 m grid, never exact)', async () => {
     await c.waitForFunction(() => (window.__markers || []).some((m) => !m.removed && /Available car/.test(m.o.title) && /^data:image\/svg/.test(m.o.icon?.url)), null, { timeout: 40000 });
     const pos = await c.evaluate(() => (window.__markers || []).filter((m) => !m.removed && /Available car/.test(m.o.title)).map((m) => m.o.position));
     const exact = sql(`select dl.lat || ',' || dl.lng from driver_locations dl join drivers d on d.id = dl.driver_id where d.full_name = '[DEMO] Driver Peter'`);
     if (pos.some((p) => `${p.lat},${p.lng}` === exact)) throw new Error('exact idle driver position exposed');
-    if (!pos.every((p) => Math.abs(p.lat * 100 - Math.round(p.lat * 100)) < 1e-6)) throw new Error('positions not rounded: ' + JSON.stringify(pos));
+    const [elat, elng] = exact.split(',').map(Number);
+    const off = pos.map((p) => Math.hypot((p.lat - elat) * 111.32, (p.lng - elng) * 111.32 * Math.cos(elat * Math.PI / 180)));
+    if (!off.length || !off.every((km) => km > 0.001 && km <= 0.25)) throw new Error('car should be near but not exact: ' + JSON.stringify(off));
   });
 
   let price;

@@ -108,7 +108,7 @@ export function RideMap({ initialCenter, focus, centerPin, pinLabel, onCenterCha
     if (!ready) return;
     const google = g.current; const o = objs.current;
     for (const m of o.cars ?? []) m.setMap(null);
-    o.cars = (cars ?? []).map((c, i) => new google.maps.Marker({ map: map.current, position: c, title: 'Available car nearby (approximate)', zIndex: 2, clickable: false,
+    o.cars = (cars ?? []).map((c, i) => new google.maps.Marker({ map: map.current, position: c, title: 'Available car nearby (approximate)', zIndex: 4, clickable: false,
       icon: carIcon(google, CAR_FREE, 30, (i * 67) % 360) }));
     o.driver?.setMap(null); o.driver = null;
     if (driver) {

@@ -130,7 +130,7 @@ export default function RideFlow({ options }: { options: BookingOptions }) {
   const rideTypes: RideType[] = loc.ride_types?.length ? loc.ride_types
     : [{ id: 'comfort', code: 'comfort', name: 'Isi Comfort', description: null, seats: 4, vehicles: 0 }];
 
-  // Approximate free cars on the map (~1 km accuracy — exact idle positions are never public), refreshed every 30 s
+  // Approximate free cars on the map (server grid, default ~300 m — exact idle positions are never public), refreshed every 30 s
   useEffect(() => {
     let live = true;
     const load = () => { if (document.visibilityState === 'visible') getNearbyCars(loc.id).then((r) => { if (live) setCars(r.cells); }).catch(() => {}); };
