@@ -27,6 +27,7 @@ export interface Profile { id: string; full_name: string; phone: string | null; 
 export interface Booking {
   driver_selected_by_customer?: boolean; reservation_expires_at?: string | null; pickup_verified_at?: string | null;
   service_class_id?: string | null;
+  pay_before_dispatch?: boolean; payment_due_at?: string | null;
   id: string; reference: string; location_id: string; customer_id: string | null;
   customer_name: string; customer_phone: string | null; pickup_location: string; pickup_landmark: string | null;
   pickup_zone_id: string | null; destination: string; destination_zone_id: string | null; passengers: number;
@@ -97,7 +98,8 @@ export interface Payment {
   id: string; booking_id: string; location_id: string; driver_id: string | null; kind: 'payment' | 'refund';
   amount: number; method: PaymentMethod; collection: 'driver_cash' | 'company_account';
   status: 'pending_verification' | 'verified' | 'rejected'; reference_number: string | null; proof_path: string | null;
-  notes: string | null; recorded_by: string; recorded_at: string; verified_by: string | null; verified_at: string | null;
+  notes: string | null; recorded_by: string | null; recorded_at: string;
+  gateway_provider?: string | null; gateway_reference?: string | null; is_sandbox?: boolean; verified_by: string | null; verified_at: string | null;
   rejection_reason: string | null; cash_remitted_at: string | null;
 }
 export interface CustomerStats {
@@ -133,6 +135,8 @@ export interface TrackedBooking {
   driver_name: string | null;
   vehicle: { registration: string; make: string; model: string; colour: string | null; category: VehicleCategory } | null;
   can_cancel: boolean; timeline: { status: BookingStatus; at: string }[];
+  /** Pay in the app before the driver sets off */
+  pay_online?: boolean; payment_due_at?: string | null; payment_test_mode?: boolean;
   driver_selected?: boolean; reservation_expires_at?: string | null; cancel_reason?: string | null; pickup_pin?: string | null;
   service_class?: string | null; location_id?: string;
   pickup_lat?: number | null; pickup_lng?: number | null; destination_lat?: number | null; destination_lng?: number | null;

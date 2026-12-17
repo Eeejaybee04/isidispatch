@@ -68,7 +68,7 @@ export function TrackedSummary({ b, token }: { b: TrackedBooking; token: string 
         </dl>
       </Card>
 
-      {!closed && b.payment_status !== 'paid' && !(b.driver_selected && b.status === 'assigned') && (
+      {!closed && b.payment_status !== 'paid' && !b.pay_online && !(b.driver_selected && b.status === 'assigned') && (
         <PaymentInstructions method={b.payment_method} reference={b.reference}
           amountDue={fare != null ? Number(fare) - Number(b.amount_paid ?? 0) : null} />
       )}

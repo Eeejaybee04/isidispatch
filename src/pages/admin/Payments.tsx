@@ -60,7 +60,7 @@ export default function Payments() {
       {tab === 'expenses' ? <Expenses /> : (
         <Card actions={tab === 'all' && <Button size="sm" variant="secondary" icon={<Download className="h-4 w-4" />} onClick={() => downloadCsv('payments.csv', rows.map((p) => ({
           recorded_png: pngDateTime(p.recorded_at), booking: p.bookings?.reference, location: locationCode(p.location_id), driver: p.drivers?.full_name,
-          kind: p.kind, amount: p.amount, method: PAYMENT_METHODS[p.method], collection: p.collection, status: p.status, reference: p.reference_number,
+          kind: p.kind, amount: p.amount, method: PAYMENT_METHODS[p.method], collection: p.collection, online: p.gateway_provider ?? '', test_no_money: p.is_sandbox ? 'yes' : '', status: p.status, reference: p.reference_number,
           verified_png: pngDateTime(p.verified_at), cash_remitted_png: pngDateTime(p.cash_remitted_at) })))}>CSV</Button>}>
           {tab === 'cash' && rows.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">
@@ -82,7 +82,8 @@ export default function Payments() {
                   <Td>{locationCode(p.location_id)}</Td>
                   <Td>{p.drivers?.full_name ?? '—'}</Td>
                   <Td className="font-semibold tabular-nums">{p.kind === 'refund' && '−'}{kina(p.amount)}</Td>
-                  <Td>{PAYMENT_METHODS[p.method]}<span className="block text-xs text-gray-500">{p.collection === 'driver_cash' ? 'Held by driver' : 'Company account'}</span></Td>
+                  <Td>{PAYMENT_METHODS[p.method]}<span className="block text-xs text-gray-500">{p.collection === 'driver_cash' ? 'Held by driver' : 'Company account'}</span>
+                    {p.gateway_provider && <Badge tone={p.is_sandbox ? 'amber' : 'blue'} className="mt-1">{p.is_sandbox ? 'TEST — no money' : `Online (${p.gateway_provider.toUpperCase()})`}</Badge>}</Td>
                   <Td className="text-xs">{p.reference_number ?? '—'}{p.proof_path && <button className="block text-brand-600 underline" onClick={async () => { const u = await proofUrl(p.proof_path!); if (u) window.open(u, '_blank'); }}>View proof</button>}</Td>
                   <Td><Badge tone={p.status === 'verified' ? 'green' : p.status === 'rejected' ? 'red' : 'amber'}>{p.status.replace('_', ' ')}</Badge>
                     {p.cash_remitted_at && <span className="block text-xs text-gray-500">remitted {pngDate(p.cash_remitted_at)}</span>}</Td>

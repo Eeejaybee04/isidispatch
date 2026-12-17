@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pencil, UserPlus } from 'lucide-react';
-import { Alert, Badge, Button, Card, PageHeader, Spinner, Table, Td, QueryError } from '@/components/ui';
+import { Alert, Badge, Button, Card, Field, Input, PageHeader, Segmented, Spinner, Table, Td, QueryError } from '@/components/ui';
 import { FormModal } from '@/components/FormModal';
 import { useToast } from '@/components/ui/toast';
 import { useAuth } from '@/hooks/useAuth';
@@ -44,6 +44,8 @@ export default function SettingsPage() {
           </Table>
         )}
       </Card>
+
+      {profile?.role === 'super_admin' && settings.data && <OnlinePayments settings={settings.data} onSaved={settings.reload} userId={profile.id} />}
 
       <Card title="System settings">
         {settings.loading ? <Spinner /> : (
@@ -98,5 +100,56 @@ export default function SettingsPage() {
           toast('Staff account saved'); staff.reload();
         }} />
     </div>
+  );
+}
+
+type Provider = 'none' | 'sandbox';
+/** Pay-in-the-app settings. BSP stays unavailable until BSP issues merchant details. */
+function OnlinePayments({ settings, onSaved, userId }: { settings: Setting[]; onSaved: () => void; userId: string }) {
+  const toast = useToast();
+  const get = (k: string) => settings.find((x) => x.key === k)?.value;
+  const [provider, setProvider] = useState<Provider>(get('online_payment_provider') === 'sandbox' ? 'sandbox' : 'none');
+  const [minutes, setMinutes] = useState(String(get('online_payment_minutes') ?? 5));
+  const [cash, setCash] = useState(Number(get('cash_bookings_allowed') ?? 1) !== 0);
+  const [busy, setBusy] = useState(false);
+  const live = String(get('online_payment_provider') ?? 'none');
+
+  async function save() {
+    const m = Number(minutes);
+    if (!Number.isInteger(m) || m < 2 || m > 30) { toast('Payment time must be 2–30 minutes', 'error'); return; }
+    if (!cash && provider === 'none') { toast('Turn on online payment before going cashless, or customers cannot pay', 'error'); return; }
+    setBusy(true);
+    try {
+      for (const [key, value] of [['online_payment_provider', provider], ['online_payment_minutes', m], ['cash_bookings_allowed', cash ? 1 : 0]] as const) {
+        await must(supabase.from('settings').update({ value, updated_by: userId }).eq('key', key));
+      }
+      toast('Online payment settings saved'); onSaved();
+    } catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(false); }
+  }
+
+  return (
+    <Card title="Online payments (pay before the driver sets off)">
+      <div className="space-y-4 p-4" data-testid="online-payments">
+        {live === 'sandbox' && <Alert tone="amber">TEST MODE is on. Card bookings use a test payment page and no money is taken. Do not use it for real customers.</Alert>}
+        <p className="text-sm text-gray-600">When on, customers who choose card pay in the app after the driver accepts. The driver cannot start the pickup until the payment is confirmed, and unpaid bookings are cancelled after the time below. Cash bookings are not affected.</p>
+        <div role="group" aria-labelledby="pay-provider-label">
+          <p id="pay-provider-label" className="mb-1 text-sm font-medium text-gray-700">Payment provider</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Segmented<Provider> value={provider} onChange={setProvider}
+              options={[{ value: 'none', label: 'Off' }, { value: 'sandbox', label: 'Test mode (no money)' }]} />
+            <span className="rounded-md bg-gray-100 px-3 py-1.5 text-sm text-gray-400" title="Waiting for BSP merchant details">BSP — not connected yet</span>
+          </div>
+        </div>
+        <p className="text-xs text-gray-500">BSP can be switched on once BSP sets up an e-commerce merchant account for IsiFleets and sends its integration guide, merchant ID and API keys, and a test environment.</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Minutes the customer has to pay"><Input type="number" min={2} max={30} value={minutes} onChange={(e) => setMinutes(e.target.value)} /></Field>
+          <label className="flex items-center gap-3 self-end pb-2 text-sm font-medium">
+            <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={cash} onChange={(e) => setCash(e.target.checked)} />
+            Customers may pay the driver in cash
+          </label>
+        </div>
+        <Button loading={busy} onClick={save} data-testid="save-online-payments">Save</Button>
+      </div>
+    </Card>
   );
 }

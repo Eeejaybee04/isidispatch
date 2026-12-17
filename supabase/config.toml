@@ -41,3 +41,8 @@ verify_jwt = true
 # Called by pg_cron with a shared secret; the function authenticates callers itself.
 [functions.fuel-price-sync]
 verify_jwt = false
+
+[functions.payments]
+# Customers call it with the anon key; payment providers call it without a JWT.
+# Every action checks the booking token or the provider signature itself.
+verify_jwt = false

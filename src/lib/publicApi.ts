@@ -71,3 +71,19 @@ export async function getRideQuotes(body: {
   }
   return data as RideQuotes;
 }
+
+async function paymentsCall<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke('payments', { body });
+  if (error) {
+    let msg = errorMessage(error);
+    try { const ctx = (error as { context?: Response }).context; if (ctx) msg = (await ctx.json()).error ?? msg; } catch { /* ignore */ }
+    throw new Error(msg);
+  }
+  return data as T;
+}
+/** Open (or reuse) an online payment for the booking; returns the provider's payment page. */
+export const startPayment = (token: string) =>
+  paymentsCall<{ checkout_url: string; amount: number; currency: string; is_sandbox: boolean; reference: string; expires_at: string }>({ action: 'start', token });
+/** TEST MODE only: approve or decline a sandbox payment. No money moves. */
+export const sandboxPaymentResult = (token: string, intentId: string, approve: boolean) =>
+  paymentsCall<{ status: string }>({ action: 'sandbox_result', token, intent_id: intentId, approve });

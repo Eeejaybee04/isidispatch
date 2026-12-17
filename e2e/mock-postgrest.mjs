@@ -222,6 +222,32 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
       return res.end(JSON.stringify(out));
     }
+    if (url.pathname === '/functions/v1/payments') {
+      // Stand-in for the payments Edge Function (sandbox provider only), using the same DB functions.
+      const b = JSON.parse(body || '{}');
+      const out = await withRole({ headers: { authorization: '' }, socket: req.socket }, async (c) => {
+        await c.query("select set_config('role', 'service_role', true), set_config('request.jwt.claims', '{}', true)");
+        if (b.action === 'start') {
+          const i = (await c.query('select public.payment_open_intent($1) j', [b.token])).rows[0].j;
+          if (i.provider !== 'sandbox') throw Object.assign(new Error('Online payment is not available yet. Please call IsiFleets.'), { status: 502 });
+          const checkout = `/track/${b.token}/pay-test/${i.intent_id}`;
+          await c.query('select public.payment_set_checkout($1, $2, $3)', [i.intent_id, `SANDBOX-${i.intent_id.slice(0, 8).toUpperCase()}`, checkout]);
+          return { checkout_url: checkout, amount: i.amount, currency: i.currency, is_sandbox: i.is_sandbox, reference: i.reference, expires_at: i.expires_at };
+        }
+        if (b.action === 'sandbox_result') {
+          const mode = (await c.query("select value #>> '{}' v from public.settings where key = 'online_payment_provider'")).rows[0]?.v;
+          if (mode !== 'sandbox') throw Object.assign(new Error('Test mode is off'), { status: 403 });
+          const r = (await c.query('select i.id, i.amount, i.provider_ref from public.payment_intents i join public.bookings bk on bk.id = i.booking_id where i.id = $1 and bk.tracking_token = $2 and i.is_sandbox', [b.intent_id, b.token])).rows[0];
+          if (!r) throw Object.assign(new Error('Payment not found'), { status: 404 });
+          if (b.approve) return (await c.query("select public.payment_confirm($1, 'sandbox', $2, $3) j", [r.id, r.provider_ref, r.amount])).rows[0].j;
+          await c.query("select public.payment_fail($1, 'Declined on the test page', false)", [r.id]);
+          return { status: 'failed' };
+        }
+        throw new Error('Unknown action');
+      });
+      res.writeHead(200, { ...cors, 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify(out));
+    }
     const m = url.pathname.match(/^\/rest\/v1\/(rpc\/)?([a-z0-9_]+)$/);
     if (!m) { res.writeHead(404, cors); return res.end('{}'); }
     const parsed = body ? JSON.parse(body) : {};
@@ -236,7 +262,7 @@ const server = http.createServer(async (req, res) => {
   } catch (e) {
     const status = e.status || (e.code === '42501' ? 403 : 400);
     res.writeHead(status, { ...cors, 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ message: e.message, code: e.code, details: e.detail ?? null, hint: e.hint ?? null }));
+    res.end(JSON.stringify({ message: e.message, error: e.message, code: e.code, details: e.detail ?? null, hint: e.hint ?? null }));
   }
 });
 server.listen(PORT, '127.0.0.1', () => console.log(`mock PostgREST on http://127.0.0.1:${PORT}`));

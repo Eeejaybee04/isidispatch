@@ -68,6 +68,12 @@ export default function RideFlow({ options }: { options: BookingOptions }) {
   const [sort, setSort] = useState<DriverSort>('eta');
   const [classFilter, setClassFilter] = useState<string>('all');
   const [payment, setPayment] = useState<PaymentMethod>('card');
+  // Cashless option and online payment (admin settings)
+  const cashAllowed = Number(options.settings.cash_bookings_allowed ?? 1) !== 0;
+  const customerPayments = useMemo(() => CUSTOMER_PAYMENTS.filter((m) => cashAllowed || m !== 'cash'), [cashAllowed]);
+  const onlineProvider = String(options.settings.online_payment_provider ?? 'none');
+  const onlineMethods = (options.settings.online_payment_methods as string[] | undefined) ?? [];
+  const payOnline = onlineProvider !== 'none' && Array.isArray(onlineMethods) && onlineMethods.includes(payment);
   const [notes, setNotes] = useState('');
   const [showNotes, setShowNotes] = useState(false);
   const [forOther, setForOther] = useState(false);
@@ -479,7 +485,7 @@ export default function RideFlow({ options }: { options: BookingOptions }) {
                   <div className="px-3 py-2">
                     <p className="mb-2 flex items-center gap-2 text-sm font-medium"><Banknote className="h-5 w-5 text-emerald-700" /> Payment</p>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Payment method">
-                      {CUSTOMER_PAYMENTS.map((m) => {
+                      {customerPayments.map((m) => {
                         const PIcon = PAYMENT_ICONS[m] ?? Banknote; const on = payment === m;
                         return (
                           <button key={m} type="button" role="radio" aria-checked={on} onClick={() => setPayment(m)}
@@ -489,6 +495,12 @@ export default function RideFlow({ options }: { options: BookingOptions }) {
                         );
                       })}
                     </div>
+                    {payOnline && (
+                      <p className="mt-2 text-xs text-gray-600" data-testid="pay-online-note">
+                        You pay {PAYMENT_METHODS[payment].toLowerCase()} in the app once the driver accepts. The driver sets off as soon as your payment is confirmed.
+                        {onlineProvider === 'sandbox' && <strong className="ml-1 text-amber-700">TEST MODE — no money is taken.</strong>}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-3 px-3 py-2">
                     <Users className="h-5 w-5 text-gray-600" /><span className="flex-1 text-sm font-medium">Passengers</span>

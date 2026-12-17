@@ -11,6 +11,7 @@ import Login from './pages/Login';
 import { isConfigured } from './lib/supabase';
 
 // Staff and driver areas are code-split so customers download only the booking site.
+const PayTest = lazy(() => import('./pages/public/PayTest'));
 const AdminLayout = lazy(() => import('./components/layout/AdminLayout').then((m) => ({ default: m.AdminLayout })));
 const DriverLayout = lazy(() => import('./components/layout/DriverLayout').then((m) => ({ default: m.DriverLayout })));
 const Overview = lazy(() => import('./pages/admin/Overview'));
@@ -48,6 +49,7 @@ export default function App() {
             <Route path="/book" element={<Book />} />
             <Route path="/book/confirmation" element={<Confirmation />} />
             <Route path="/track/:token" element={<Track />} />
+            <Route path="/track/:token/pay-test/:intentId" element={<PayTest />} />
             <Route path="/drive/apply" element={<DriverApply />} />
           </Route>
           <Route path="/login" element={<Login />} />

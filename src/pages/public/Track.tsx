@@ -8,9 +8,10 @@ import { CLOSED_STATUSES } from '@/lib/constants';
 import { LiveRequest } from './LiveRequest';
 import { pngTime } from '@/lib/format';
 import { TrackedSummary } from './TrackedSummary';
+import { needsOnlinePayment, PayNow } from './PayNow';
 
 // Low data use: poll slowly, faster only while waiting for a driver or during a live trip.
-const pollMs = (status?: string) => (status === 'assigned' ? 4000 : ['accepted', 'driver_en_route', 'driver_arrived', 'passenger_picked_up'].includes(status ?? '') ? 15000 : 30000);
+const pollMs = (status?: string, paying?: boolean) => (status === 'assigned' || paying ? 4000 : ['accepted', 'driver_en_route', 'driver_arrived', 'passenger_picked_up'].includes(status ?? '') ? 15000 : 30000);
 
 export default function Track() {
   const { token = '' } = useParams();
@@ -25,7 +26,7 @@ export default function Track() {
     const done = data && CLOSED_STATUSES.includes(data.status);
     if (done) return;
     const tick = () => { if (document.visibilityState === 'visible' && navigator.onLine) { reload(); setCheckedAt(new Date().toISOString()); } };
-    const id = setInterval(tick, pollMs(data?.status));
+    const id = setInterval(tick, pollMs(data?.status, data ? needsOnlinePayment(data) : false));
     document.addEventListener('visibilitychange', tick);
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick); };
   }, [data, reload]);
@@ -48,6 +49,7 @@ export default function Track() {
       {loading && !data && <Spinner />}
       {error && <Alert>{error}</Alert>}
       {!loading && !data && !error && <Alert tone="amber">Booking not found. Check the link you received, or contact IsiFleets.</Alert>}
+      {data && needsOnlinePayment(data) && <div className="mb-4"><PayNow b={data} token={token} onChange={reload} /></div>}
       {data?.driver_selected && <div className="mb-4"><LiveRequest b={data} onExpire={reload} /></div>}
       {data && <TrackedSummary b={data} token={token} />}
       {data?.can_cancel && (
@@ -57,7 +59,7 @@ export default function Track() {
       )}
       <Modal open={cancelOpen} onClose={() => setCancelOpen(false)} title="Cancel booking?"
         footer={<><Button variant="secondary" onClick={() => setCancelOpen(false)}>Keep booking</Button><Button variant="danger" loading={busy} onClick={cancel}>Cancel booking</Button></>}>
-        <p className="mb-3 text-sm text-gray-600">{data?.status === 'assigned' ? 'This withdraws your request to the driver. ' : ''}Let us know why (optional).</p>
+        <p className="mb-3 text-sm text-gray-600">{data?.status === 'assigned' || data?.status === 'accepted' ? 'This releases the driver. ' : ''}Let us know why (optional).</p>
         <Textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} />
         {cancelError && <Alert className="mt-3">{cancelError}</Alert>}
       </Modal>

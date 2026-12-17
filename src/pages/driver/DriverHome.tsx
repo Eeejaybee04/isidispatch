@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Car, Check, KeyRound, MapPin, Navigation, Phone, Power, Satellite, ShieldAlert, UserPlus, X } from 'lucide-react';
+import { Car, Check, Hourglass, KeyRound, MapPin, Navigation, Phone, Power, Satellite, ShieldAlert, UserPlus, X } from 'lucide-react';
 import { Alert, AvailabilityBadge, Button, Input, Modal, Spinner, StatusBadge, Textarea, cx, QueryError } from '@/components/ui';
 import { currentPosition, useDriverGps } from '@/hooks/useDriverGps';
 import { PaymentForm } from '@/components/booking/PaymentForm';
@@ -71,6 +71,14 @@ export default function DriverHome() {
     if (pending?.reservation_expires_at && new Date(pending.reservation_expires_at).getTime() < now - 1500) data.reload();
   }, [now]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Waiting for the customer's online payment: check every few seconds
+  const awaitingPay = data.data?.jobs.find((j) => j.status === 'accepted' && j.pay_before_dispatch && j.payment_status !== 'paid');
+  useEffect(() => {
+    if (!awaitingPay) return;
+    const id = setInterval(() => { if (document.visibilityState === 'visible') data.reload(); }, 5000);
+    return () => clearInterval(id);
+  }, [awaitingPay?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Alert on newly assigned bookings
   useEffect(() => {
     for (const j of data.data?.jobs ?? []) {
@@ -102,6 +110,7 @@ export default function DriverHome() {
   const approved = d.verification?.verification_status === 'approved';
   const secondsLeft = (b: Booking) => (b.reservation_expires_at ? Math.max(0, Math.ceil((new Date(b.reservation_expires_at).getTime() - now) / 1000)) : null);
   const needsPin = job?.driver_selected_by_customer && !job.pickup_verified_at;
+  const mmss = (until: string) => { const t = Math.max(0, Math.round((new Date(until).getTime() - now) / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 
   return (
     <div className="space-y-4">
@@ -173,7 +182,8 @@ export default function DriverHome() {
             {job.booking_type === 'scheduled' && <p className="text-sm font-medium text-violet-700">Scheduled pickup: {pngDateTime(job.scheduled_at)}</p>}
             <div className="grid grid-cols-2 gap-2 text-sm">
               <Info k="Passenger" v={`${job.customer_name} (${job.passengers})`} />
-              <Info k="Confirmed fare" v={<span className="text-lg font-bold">{kina(job.confirmed_fare)}</span>} />
+              <Info k="Confirmed fare" v={<span className="text-lg font-bold">{kina(job.confirmed_fare)}
+                {job.pay_before_dispatch && job.payment_status === 'paid' && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800" data-testid="paid-online">Paid online</span>}</span>} />
               {job.distance_km != null && <Info k="Trip distance" v={`${Number(job.distance_km).toFixed(1)} km`} />}
             </div>
             {job.instructions && <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900"><strong>Instructions:</strong> {job.instructions}</p>}
@@ -187,6 +197,13 @@ export default function DriverHome() {
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <Button size="xl" variant="secondary" icon={<X className="h-5 w-5" />} disabled={busy !== null} onClick={() => setDeclineOpen(true)}>Decline</Button>
                 <Button size="xl" variant="success" icon={<Check className="h-5 w-5" />} loading={busy === 'accept'} onClick={() => act('accept', () => rpc('driver_respond', { p_booking: job.id, p_accept: true }), 'Booking accepted')}>Accept</Button>
+              </div>
+            ) : job.status === 'accepted' && job.pay_before_dispatch && job.payment_status !== 'paid' ? (
+              <div className="rounded-xl bg-amber-50 p-4 text-amber-900" data-testid="awaiting-payment">
+                <p className="flex items-center gap-2 font-semibold"><Hourglass className="h-5 w-5" /> Waiting for the customer to pay</p>
+                <p className="mt-1 text-sm">Don't drive yet. You will be told as soon as {kina(Number(job.confirmed_fare) - Number(job.amount_paid))} is paid
+                  {job.payment_due_at && <> (time left <span className="font-semibold tabular-nums">{mmss(job.payment_due_at)}</span>)</>}.
+                  If they don't pay in time the booking is cancelled and you are free again.</p>
               </div>
             ) : needsPin && ['driver_en_route', 'driver_arrived'].includes(job.status) ? (
               <div className="space-y-2 rounded-xl bg-gray-50 p-3" data-testid="pin-entry">

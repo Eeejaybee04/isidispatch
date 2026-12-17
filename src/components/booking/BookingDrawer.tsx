@@ -18,7 +18,7 @@ const NEXT: Partial<Record<BookingStatus, BookingStatus>> = {
   accepted: 'driver_en_route', driver_en_route: 'driver_arrived', driver_arrived: 'passenger_picked_up', passenger_picked_up: 'trip_completed',
 };
 
-type Panel = null | 'fare' | 'assign' | 'cancel' | 'reschedule' | 'payment' | 'refund' | 'unassign';
+type Panel = null | 'fare' | 'assign' | 'cancel' | 'reschedule' | 'payment' | 'refund' | 'unassign' | 'waive';
 
 export function BookingDrawer({ bookingId, onClose }: { bookingId: string | null; onClose: () => void }) {
   const toast = useToast();
@@ -102,6 +102,12 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string | null
             <Row k="Confirmed">{fare != null ? <strong>{kina(fare)}</strong> : <Badge tone="amber">Not confirmed</Badge>}</Row>
             {b.fare_breakdown && <Row k="Fare basis"><FareBasis f={b.fare_breakdown} /></Row>}
             <Row k="Paid (verified)">{kina(b.amount_paid)} <PaymentBadge status={b.payment_status} /></Row>
+            {b.pay_before_dispatch && b.payment_status !== 'paid' && !['trip_completed', 'cancelled', 'declined', 'expired'].includes(b.status) && (
+              <Row k="Online payment">
+                <span className="text-sm text-amber-800">Driver waits until the customer pays online{b.payment_due_at && <> (due {pngDateTime(b.payment_due_at)})</>}.</span>
+                <Button size="sm" variant="secondary" className="ml-2" onClick={() => setPanel('waive')} data-testid="waive-prepayment">Go ahead without it</Button>
+              </Row>
+            )}
             {q.data!.p.length > 0 && (
               <ul className="divide-y divide-gray-100 border-t border-gray-100">
                 {q.data!.p.map((p) => <PaymentLine key={p.id} p={p} />)}
@@ -137,6 +143,8 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string | null
           <Modal open={panel === 'payment'} onClose={() => setPanel(null)} title={`Record payment · ${b.reference}`}>
             <PaymentForm bookingId={b.id} outstanding={outstanding} defaultMethod={b.intended_payment_method} onDone={() => { setPanel(null); q.reload(); }} />
           </Modal>
+          <WaivePanel open={panel === 'waive'} onClose={() => setPanel(null)}
+            onSave={(r) => run(() => rpc('waive_prepayment', { p_booking: b.id, p_reason: r }), 'Driver can start the pickup')} />
           <RefundPanel open={panel === 'refund'} onClose={() => setPanel(null)} max={Number(b.amount_paid)}
             onSave={(amt, m, r) => run(() => api.recordRefund(b.id, amt, m, r), 'Refund recorded')} />
         </div>
@@ -178,6 +186,7 @@ function PaymentLine({ p }: { p: Payment }) {
         <p className="font-medium">{p.kind === 'refund' ? 'Refund ' : ''}{kina(p.amount)} · {PAYMENT_METHODS[p.method]}
           {p.collection === 'driver_cash' && <span className="text-xs text-gray-500"> (cash held by driver{p.cash_remitted_at ? ', remitted' : ''})</span>}</p>
         <p className="text-xs text-gray-500">{pngDateTime(p.recorded_at)}{p.reference_number && ` · Ref ${p.reference_number}`}{p.rejection_reason && ` · ${p.rejection_reason}`}</p>
+        {p.gateway_provider && <p className={cx('text-xs font-semibold', p.is_sandbox ? 'text-amber-700' : 'text-blue-700')}>{p.is_sandbox ? 'TEST payment — no money was taken' : `Paid online (${p.gateway_provider.toUpperCase()} ${p.gateway_reference ?? ''})`}</p>}
         {p.proof_path && <button className="text-xs text-brand-600 underline" onClick={async () => { const u = await proofUrl(p.proof_path!); if (u) window.open(u, '_blank'); }}>View proof</button>}
       </div>
       <Badge tone={tone}>{p.status.replace('_', ' ')}</Badge>
@@ -328,3 +337,14 @@ function RefundPanel({ open, onClose, max, onSave }: { open: boolean; onClose: (
   );
 }
 
+
+function WaivePanel({ open, onClose, onSave }: { open: boolean; onClose: () => void; onSave: (r: string) => void }) {
+  const [r, setR] = useState('');
+  return (
+    <Modal open={open} onClose={onClose} title="Go ahead without online payment?"
+      footer={<><Button variant="secondary" onClick={onClose}>Back</Button><Button disabled={!r.trim()} onClick={() => { onSave(r.trim()); setR(''); }}>Let the driver go</Button></>}>
+      <p className="mb-3 text-sm text-gray-600">The driver is told to start the pickup. Record how the customer will pay instead.</p>
+      <Field label="Reason"><Textarea value={r} onChange={(e) => setR(e.target.value)} maxLength={300} placeholder="e.g. Customer will pay cash / company account" /></Field>
+    </Modal>
+  );
+}
