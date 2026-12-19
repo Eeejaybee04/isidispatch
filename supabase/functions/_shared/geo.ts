@@ -88,3 +88,12 @@ export function pickupLegsFromMatrix(elements: MatrixElement[], count: number): 
   }
   return out;
 }
+
+/**
+ * Cache key for a trip's road distances: pins rounded to 4 decimals (~11 m),
+ * plus the depot (its legs are part of the cached value).
+ */
+export function routeCacheKey(pickup: LatLng, destination: LatLng, depot: LatLng | null): string {
+  const r = (p: LatLng) => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`;
+  return `v1|${r(pickup)}|${r(destination)}|${depot ? r(depot) : '-'}`;
+}

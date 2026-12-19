@@ -57,3 +57,16 @@ describe('driver pickup matrix', () => {
     expect(legs[1]).toEqual({ km: 2.5, minutes: 7 });
   });
 });
+
+import { routeCacheKey } from './geo';
+describe('route cache key', () => {
+  it('treats pins within ~10 m as the same trip', () => {
+    expect(routeCacheKey({ lat: -9.44291, lng: 147.17952 }, { lat: -9.47, lng: 147.2 }, null))
+      .toBe(routeCacheKey({ lat: -9.44288, lng: 147.17949 }, { lat: -9.47002, lng: 147.20001 }, null));
+  });
+  it('separates different trips and depots', () => {
+    const a = { lat: -9.4429, lng: 147.1795 }, b = { lat: -9.47, lng: 147.2 };
+    expect(routeCacheKey(a, b, null)).not.toBe(routeCacheKey(b, a, null));
+    expect(routeCacheKey(a, b, null)).not.toBe(routeCacheKey(a, b, { lat: -9.4, lng: 147.1 }));
+  });
+});

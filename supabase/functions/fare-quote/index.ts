@@ -10,7 +10,7 @@
 // estimated as straight line × road factor and the fare stays an estimate),
 // ALLOWED_ORIGIN. SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are automatic.
 import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
-import { driversToPickupBody, estimatedLegs, isLatLng, pickupLegsFromMatrix, legsFromMatrix, parseTripRoute, routeMatrixBody, TRIP_ROUTE_FIELDS, tripRouteBody, type LatLng, type Legs } from '../_shared/geo.ts';
+import { driversToPickupBody, estimatedLegs, isLatLng, pickupLegsFromMatrix, legsFromMatrix, parseTripRoute, routeCacheKey, routeMatrixBody, TRIP_ROUTE_FIELDS, tripRouteBody, type LatLng, type Legs } from '../_shared/geo.ts';
 import { clientIp, cors, json } from '../_shared/http.ts';
 
 const CATEGORIES = ['sedan', 'suv', 'van', 'minibus', 'ute', 'other'];
@@ -55,8 +55,19 @@ Deno.serve(async (req) => {
     method: 'POST', signal: AbortSignal.timeout(8000), body: JSON.stringify(body),
     headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': key!, 'X-Goog-FieldMask': fields },
   }).then(async (res) => { if (!res.ok) throw new Error(`Google Routes ${res.status}: ${(await res.text()).slice(0, 200)}`); return res.json(); });
-  try {
+  // Same trip asked again (e.g. the 20-second "any drivers yet?" check): reuse the road distance.
+  const cacheKey = routeCacheKey(pickup, destination, depot);
+  const { data: cached } = await db.rpc('route_cache_get', { p_key: cacheKey });
+  if (cached && typeof cached === 'object' && Number.isFinite((cached as Legs).tripKm)) {
+    const c = cached as Legs & { polyline: string | null };
+    legs = { tripKm: c.tripKm, tripMinutes: c.tripMinutes, pickupDeadheadKm: c.pickupDeadheadKm, returnKm: c.returnKm };
+    routePolyline = c.polyline; source = 'google';
+    await db.rpc('google_usage_hit', { p_api: 'routes' });
+  } else try {
     if (!key) throw new Error('no key');
+    // Daily safety limit (1 route + 9 depot matrix elements when a depot is set)
+    const { data: ok } = await db.rpc('google_usage_take', { p_api: 'routes', p_units: depot ? 10 : 1 });
+    if (!ok) throw new Error('daily Google limit reached');
 
     // The customer's trip: road distance, time and the route shape to draw on the map.
     const [trip, matrix] = await Promise.all([
@@ -71,8 +82,9 @@ Deno.serve(async (req) => {
              pickupDeadheadKm: depotLegs?.pickupDeadheadKm ?? 0, returnKm: depotLegs?.returnKm ?? 0 };
     routePolyline = route.polyline;
     source = 'google';
+    await db.rpc('route_cache_put', { p_key: cacheKey, p_value: { ...legs, polyline: routePolyline } });
   } catch (e) {
-    if (key) console.error('Routes API failed, using estimate:', (e as Error).message);
+    if (key) console.error('Routes API not used, using estimate:', (e as Error).message);
     legs = estimatedLegs(pickup, destination, depot, Number(ctx.road_factor));
   }
 
@@ -109,6 +121,8 @@ Deno.serve(async (req) => {
       if (cands.length) {
         let pick: ({ km: number; minutes: number | null } | null)[];
         try {
+          const { data: ok } = await db.rpc('google_usage_take', { p_api: 'route_matrix', p_units: cands.length });
+          if (!ok) throw new Error('daily Google limit reached');
           const m = await google('https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix',
             'originIndex,destinationIndex,distanceMeters,duration,condition',
             driversToPickupBody(cands.map((c) => ({ lat: Number(c.lat), lng: Number(c.lng) })), pickup));

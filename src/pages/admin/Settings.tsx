@@ -45,6 +45,7 @@ export default function SettingsPage() {
         )}
       </Card>
 
+      {profile?.role === 'super_admin' && settings.data && <GoogleUsage limit={Number(settings.data.find((x) => x.key === 'google_routes_daily_limit')?.value ?? 2000)} />}
       {profile?.role === 'super_admin' && settings.data && <OnlinePayments settings={settings.data} onSaved={settings.reload} userId={profile.id} />}
 
       <Card title="System settings">
@@ -149,6 +150,29 @@ function OnlinePayments({ settings, onSaved, userId }: { settings: Setting[]; on
           </label>
         </div>
         <Button loading={busy} onClick={save} data-testid="save-online-payments">Save</Button>
+      </div>
+    </Card>
+  );
+}
+
+type Usage = { day: string; api: string; units: number; cache_hits: number; refused: number };
+/** Google Maps route usage per day (protects the Google bill). */
+function GoogleUsage({ limit }: { limit: number }) {
+  const q = useQuery(async () => (await must(supabase.from('google_api_usage').select('*').order('day', { ascending: false }).limit(60))) as Usage[], []);
+  const days = [...new Set((q.data ?? []).map((r) => r.day))].slice(0, 7);
+  const sum = (d: string, k: 'units' | 'cache_hits' | 'refused') => (q.data ?? []).filter((r) => r.day === d).reduce((t, r) => t + r[k], 0);
+  return (
+    <Card title="Google Maps usage">
+      <div className="p-4" data-testid="google-usage">
+        <p className="mb-3 text-sm text-gray-600">Route units the app used per day (PNG time). Daily safety limit: <strong>{limit}</strong> — above it fares are estimated until the next day. Change it with <span className="font-mono">google_routes_daily_limit</span> below. "Saved" are repeat price checks answered from memory instead of Google.</p>
+        {q.loading ? <Spinner /> : !days.length ? <p className="text-sm text-gray-500">No Google route lookups yet.</p> : (
+          <Table head={['Day', 'Google units', 'Saved', 'Refused (limit)']}>
+            {days.map((d) => (
+              <tr key={d}><Td>{d}</Td><Td className="font-semibold tabular-nums">{sum(d, 'units')} <span className="text-xs text-gray-500">/ {limit}</span></Td>
+                <Td className="tabular-nums">{sum(d, 'cache_hits')}</Td><Td className={sum(d, 'refused') ? 'font-semibold text-red-700' : ''}>{sum(d, 'refused')}</Td></tr>
+            ))}
+          </Table>
+        )}
       </div>
     </Card>
   );
