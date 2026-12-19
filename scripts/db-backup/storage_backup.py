@@ -27,6 +27,11 @@ def age_decrypt(identity, src, out):
                    check=True)
 
 
+def confirmation_code(path):
+    h = hashlib.sha256(open(path, 'rb').read()).hexdigest()[:16]
+    return '-'.join(h[i:i + 4] for i in range(0, 16, 4))
+
+
 def backup(out_root, target):
     base = os.environ['SUPABASE_URL'].rstrip('/')
     key = os.environ['SUPABASE_SECRET_KEY']
@@ -85,6 +90,7 @@ def backup(out_root, target):
                                    'sha256': hashlib.sha256(data).hexdigest(),
                                    'content_type': (it.get('metadata') or {}).get('mimetype')})
     json.dump(man, open(f'{d}/manifest.json', 'w'), indent=1)
+    code = confirmation_code(f'{d}/manifest.json')
     tar_path = f'{d}.tar'
     with tarfile.open(tar_path, 'w') as tf:
         tf.add(d, arcname=name)
@@ -96,7 +102,7 @@ def backup(out_root, target):
     open(f'{enc}.sha256', 'w').write(f'{sha}  {os.path.basename(enc)}\n')
     os.chmod(enc, 0o600)
     total = sum(o['bytes'] for o in man['objects'])
-    print(f"{enc}\nsha256 {sha}\n{len(man['buckets'])} buckets, {len(man['objects'])} files, {total} bytes")
+    print(f"{enc}\nsha256 {sha}\nconfirmation code {code}\n{len(man['buckets'])} buckets, {len(man['objects'])} files, {total} bytes")
 
 
 def verify(enc, identity):

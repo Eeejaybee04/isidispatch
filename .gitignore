@@ -9,3 +9,9 @@ dev-dist
 supabase/.temp
 supabase/.branches
 e2e/screenshots
+
+# Python bytecode
+__pycache__/
+# never commit backups or keys
+*.tar.age
+*.key

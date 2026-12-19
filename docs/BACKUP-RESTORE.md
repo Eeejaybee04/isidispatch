@@ -77,17 +77,42 @@ Production data then goes straight from Supabase to your machine. It never touch
 7. **Keep two copies:** the external drive plus one other place you control, such as a second drive kept elsewhere.
    Delete the access token (step 3). Clear the terminal history if the token was typed into it.
 
-### Method B: Claude prepares the file and you download it
+### Method B: Claude prepares the file and you download it (chosen 19 Dec 2026)
 
-1. On your computer, run `age-keygen -o zotkat-backup.key`. Keep that file private and make 2 offline copies.
-2. Send only the **public** key: the line starting `age1…`, printed by `age-keygen -y zotkat-backup.key`. It is safe
-   to share.
-3. Claude encrypts the backup to that public key and sends the `.tar.age` file and its `.sha256` through the Claude
-   app. Only your private key can open the file.
-4. Save both files to the external drive. Check them with
-   `python3 -I verify_backup.py <file.tar.age> zotkat-backup.key`.
+**1. Create your key pair on Windows, once.** In PowerShell:
+```powershell
+winget install --id FiloSottile.age            # then close and reopen PowerShell
+mkdir $env:USERPROFILE\zotkat-keys
+age-keygen -o $env:USERPROFILE\zotkat-keys\zotkat-backup.key
+```
+`age-keygen` prints `Public key: age1…`.
+- Send Claude **only** that `age1…` line. It can only lock files, never open them.
+- The `.key` file is your **private key**. Never send it, paste it or upload it.
+- Copy the `.key` file to two USB drives kept in different places. Without it the backups cannot be opened.
+- Optional: protect the key with a passphrase by keeping it inside an encrypted drive (for example BitLocker To Go).
+- To print the public key again: `age-keygen -y $env:USERPROFILE\zotkat-keys\zotkat-backup.key`
 
-Method B moves the encrypted file through the Claude app. Use it only if you approve that.
+**2. Claude makes the backup.** It contains the database export and the storage export, both encrypted to your
+public key. Claude sends these files through the Claude app:
+- `supabase-….tar.age` and `supabase-….tar.age.sha256`
+- `storage-….tar.age` and `storage-….tar.age.sha256`
+- `verify-backup.ps1` and `RESTORE.md` (these contain no data)
+
+**3. Save all files** in one folder on your external drive, for example `E:\zotkat-backups\2026-12-19\`.
+
+**4. Verify.** In PowerShell, in that folder:
+```powershell
+powershell -ExecutionPolicy Bypass -File .\verify-backup.ps1 -Backup .\supabase-<time>.tar.age -Key $env:USERPROFILE\zotkat-keys\zotkat-backup.key
+powershell -ExecutionPolicy Bypass -File .\verify-backup.ps1 -Backup .\storage-<time>.tar.age  -Key $env:USERPROFILE\zotkat-keys\zotkat-backup.key
+```
+Each run ends with `BACKUP VERIFIED   confirmation code: xxxx-xxxx-xxxx-xxxx`. The decrypted copy is deleted
+automatically. Send Claude the **two confirmation codes**. They are fingerprints and contain no data. Claude compares
+them with the codes recorded when the backups were made.
+
+**5. Keep a second copy** of the folder on another drive.
+
+The encrypted files pass through the Claude app. They cannot be opened without your private key, which never
+leaves your computer.
 
 ## Verification and restore test
 

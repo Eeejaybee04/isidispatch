@@ -12,7 +12,10 @@ Contents (inside one age-encrypted tar):
   public/<table>.rows.json   every public table, exact Postgres row literals
   auth/<table>.rows.json     auth.users, auth.identities, auth.mfa_factors (logins; password hashes stay hashed)
   storage/*.rows.json        storage.buckets and storage.objects metadata
-  config/*.json              migration history, schema fingerprint, edge functions, secret NAMES,
+  schema/                    the migrations that built the schema, plus production's function, view, policy
+                             and column definitions
+  config/*.json              migration history, schema fingerprint, grants, cron jobs, realtime tables,
+                             edge functions, secret NAMES,
                              non-secret auth settings, backup/PITR status
   manifest.json              row counts, order-independent row checksums, sha256 of every file
 
@@ -51,6 +54,11 @@ def q(sql):
 
 def one(sql):
     return q(sql)[0]['v']
+
+
+def confirmation_code(path):
+    h = hashlib.sha256(open(path, 'rb').read()).hexdigest()[:16]
+    return '-'.join(h[i:i + 4] for i in range(0, 16, 4))
 
 
 stamp = time.strftime('%Y%m%d-%H%M%S', time.gmtime())
@@ -114,6 +122,36 @@ auth = call('/config/auth')
 json.dump({k: v for k, v in auth.items() if not any(w in k for w in SECRETISH)},
           open(f'{d}/config/auth_settings.json', 'w'), indent=1)
 json.dump(call('/database/backups'), open(f'{d}/config/platform_backups.json', 'w'), indent=1)
+json.dump(q("select jobname, schedule, command, username, active from cron.job order by jobname")
+          if one("select to_regclass('cron.job') is not null v") else [],
+          open(f'{d}/config/cron_jobs.json', 'w'), indent=1)
+json.dump(q("select pubname, schemaname, tablename from pg_publication_tables order by 1, 2, 3"),
+          open(f'{d}/config/realtime_publication.json', 'w'), indent=1)
+
+# schema: the repository migrations that built it (identical to production: see schema_fingerprint.json)
+# plus production's own definitions of every function, view and policy, as a cross-check
+repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.makedirs(f'{d}/schema/migrations', exist_ok=True)
+applied = {m['version'] for m in json.load(open(f'{d}/config/migrations.json'))}
+for f in sorted(os.listdir(f'{repo}/supabase/migrations')):
+    if f.split('_')[0] in applied:
+        shutil.copy(f'{repo}/supabase/migrations/{f}', f'{d}/schema/migrations/{f}')
+defs = q("select p.oid::regprocedure::text n, pg_get_functiondef(p.oid) d from pg_proc p "
+         "where p.pronamespace = 'public'::regnamespace and p.prokind in ('f','p') order by 1")
+open(f'{d}/schema/functions.sql', 'w').write('\n'.join(f"-- {r['n']}\n{r['d']};\n" for r in defs))
+views = q("select c.relname n, pg_get_viewdef(c.oid, true) d from pg_class c "
+          "where c.relnamespace = 'public'::regnamespace and c.relkind in ('v','m') order by 1")
+open(f'{d}/schema/views.sql', 'w').write('\n'.join(f"-- {r['n']}\ncreate or replace view public.{r['n']} as\n{r['d']}\n" for r in views))
+json.dump(q("select schemaname, tablename, policyname, permissive, roles::text[] roles, cmd, qual, with_check "
+            "from pg_policies where schemaname in ('public','storage') order by 1, 2, 3"),
+          open(f'{d}/schema/policies.json', 'w'), indent=1)
+json.dump(q("select table_name, column_name, ordinal_position, data_type, udt_name, is_nullable, column_default "
+            "from information_schema.columns where table_schema = 'public' order by 1, 3"),
+          open(f'{d}/schema/columns.json', 'w'), indent=1)
+for doc in ('RESTORE.md',):
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'bundle', doc)
+    if os.path.exists(src):
+        shutil.copy(src, f'{d}/{doc}')
 
 files = {}
 for root, _, fs in os.walk(d):
@@ -122,6 +160,7 @@ for root, _, fs in os.walk(d):
         files[os.path.relpath(p, d)] = hashlib.sha256(open(p, 'rb').read()).hexdigest()
 man['files'] = files
 json.dump(man, open(f'{d}/manifest.json', 'w'), indent=1)
+code = confirmation_code(f'{d}/manifest.json')
 
 tar_path = f'{d}.tar'
 with tarfile.open(tar_path, 'w') as tf:
@@ -134,7 +173,7 @@ shutil.rmtree(d)
 sha = hashlib.sha256(open(enc, 'rb').read()).hexdigest()
 open(f'{enc}.sha256', 'w').write(f'{sha}  {os.path.basename(enc)}\n')
 os.chmod(enc, 0o600)
-print(f'{enc}\nsha256 {sha}\nmigration {man["_meta"]["last_migration"]}, '
+print(f'{enc}\nsha256 {sha}\nconfirmation code {code}\nmigration {man["_meta"]["last_migration"]}, '
       f'{sum(1 for k in man["tables"] if k.startswith("public."))} public tables, '
       f'{man["tables"]["auth.users"]["rows"]} logins, {objects} storage objects'
       + (' (back up their contents with storage_backup.py)' if objects else ''))
