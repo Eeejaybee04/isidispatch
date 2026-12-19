@@ -1,10 +1,45 @@
-# Multi-tenant mobility platform — architecture review and migration plan
+# Zotkat Mobility — multi-tenant platform: architecture review and migration plan
 
-Status: **PLAN ONLY — no structural changes made yet.** Waiting for approval and the decisions in section 9.
-Date: 18 December 2026. Based on branch `ccr-a26e2888-xznbqy` at commit `a70c06f`.
+Status (19 December 2026): **Phase 1 (tenancy foundation) is applied to production.** Its results are in
+[`PHASE1-REPORT-zotkat-tenancy.md`](PHASE1-REPORT-zotkat-tenancy.md).
+**Phase 2 is prepared for review only and must not start until the Phase 1 report is approved.**
+First written 18 December 2026 (commit `a70c06f`); updated for the Zotkat Mobility identity.
 
 Goal: one centrally maintained mobility platform licensed to many independent transport operators.
-IsiFleets becomes **tenant #1**. It is not the owner of the core platform.
+
+### Platform identity (decision received 19 December 2026)
+
+| Item | Name |
+|---|---|
+| Parent company | **Zotkat Technologies** |
+| Platform | **Zotkat Mobility** |
+| Dispatch and booking module | **Zotkat Dispatch** |
+| First subscribing tenant (operator) | **IsiFleets** (Isiway Transport Solutions, PNG) |
+| Model | Multi-tenant, white-label SaaS |
+
+- **Ownership:** Zotkat Technologies is intended to own the core software, *subject to confirmation of existing
+  intellectual property ownership*. IsiFleets is the first subscribing tenant, not the owner of the platform.
+- **White label:** each operator has its own branding, domain, apps, records, pricing, fuel settings, payment
+  settings, business rules, reports, notifications and user roles. **IsiFleets' customer-facing branding is not
+  replaced with Zotkat branding.** Zotkat branding appears mainly in the platform-owner admin and the product website.
+- **Shared infrastructure must never result in unauthorised sharing of tenant data.**
+
+### Domains (provisional — not yet confirmed)
+
+| Purpose | Proposed hostname |
+|---|---|
+| Company website | `zotkat.com` |
+| Platform product site | `mobility.zotkat.com` |
+| Platform-owner admin | `admin.mobility.zotkat.com` |
+| IsiFleets (first tenant) | `isifleets.mobility.zotkat.com` |
+| Any operator | `{tenant}.mobility.zotkat.com` |
+| Public API | `api.mobility.zotkat.com` |
+
+Rules: domains are **never hardcoded**. The platform base domain comes from an environment variable
+(`PLATFORM_BASE_DOMAIN`, documented in `.env.example`, not yet read by any code), and each tenant's hostnames are
+data in `tenant_domains` (kinds: `platform_subdomain`, `custom`, `legacy`). Custom domains for white-label customers
+are supported by the same table. The current Replit address stays as a `legacy` domain for IsiFleets until a
+confirmed domain is live. No domain rows are created until the names are confirmed.
 
 ---
 
@@ -21,7 +56,7 @@ IsiFleets becomes **tenant #1**. It is not the owner of the core platform.
 | Edge Functions | fare-quote, driver-apply, payments, admin-users, fuel-price-sync. All use the service role. | The service role bypasses RLS, so each function would need to filter by tenant itself. |
 | Storage | Buckets: payment-proofs, driver-documents (private), vehicle-photos (public). | Paths are not tenant-prefixed. |
 | Uniques that clash between operators | `customers.phone`, `vehicles.registration_number`, `locations.code`, `bookings.reference` (prefix `IF-`), `drivers` phone. | Must become unique **per tenant**. |
-| Live data | 2 locations, 3 customers, 4 drivers, 4 vehicles, 8 bookings, 0 payments, 193 audit rows (mostly demo/test). | Small, so migration risk is low. It still must be preserved. |
+| Live data | 2 locations, 3 customers, 4 drivers, 4 vehicles, 8 bookings, 0 payments, 195 audit rows (at the Phase 1 backup) (mostly demo/test). | Small, so migration risk is low. It still must be preserved. |
 
 What already helps:
 - The booking, pricing, dispatch, payment and audit logic all lives in database functions. That logic is the reusable engine, and every rule is enforced server-side.
@@ -51,7 +86,7 @@ Rejected options:
 | **Platform** | Platform owner, platform support | Tenants, plans, subscriptions, licences, invoices, feature flags, platform health. **No tenant operational data** unless a time-limited, audited *support access* is opened. |
 | **Tenant** | Operator admin, dispatcher, driver, vehicle owner, customer | Only their own tenant. Branch (location) restrictions keep working inside a tenant. |
 
-Roles move from `profiles.role` to **`tenant_memberships (user_id, tenant_id, role)`**. Platform staff go in `platform_staff (user_id, role)`. Today's IsiFleets `super_admin` becomes `tenant_admin` of IsiFleets.
+Roles move from `profiles.role` to **`tenant_memberships (user_id, tenant_id, role)`** (roles: `operator_admin`, `dispatcher`, `driver`, `vehicle_owner`). Zotkat staff go in `platform_staff (user_id, role)` (roles: `platform_owner` = Zotkat super-admin, `platform_support`). Today's IsiFleets `super_admin` becomes `operator_admin` of IsiFleets. *Phase 1 created these tables and mirrors `profiles.role` into memberships; `profiles.role` is still what grants access until Phase 2.*
 
 ### 2.3 Tenant resolution
 
@@ -115,7 +150,7 @@ Before every phase: take a database backup, run the full test suite (DB checks, 
 | # | Phase | Main work | Visible change | Rollback |
 |---|---|---|---|---|
 | 0 | **Decisions and safety** | Answer section 9. Confirm Supabase plan/backups. Take a full backup and save row counts. | None | n/a |
-| 1 | **Tenancy foundation** | `tenants`, `tenant_domains`, `tenant_memberships`, `platform_staff`, `jurisdictions` (PNG). Create tenant "IsiFleets". Add `tenant_id` to all tenant tables, backfill and index it. Auto-fill trigger on insert. | None | Additive: the new columns can be ignored/dropped. |
+| 1 ✅ | **Tenancy foundation** (done 19 Dec 2026) | `tenants`, `tenant_domains`, `tenant_memberships`, `platform_staff`, `jurisdictions` (PNG). Create tenant "IsiFleets". Add `tenant_id` to all tenant tables, backfill and index it. Auto-fill trigger on insert. | None | Additive: the new columns can be ignored/dropped. |
 | 2 | **Isolation switch** | Convert roles to memberships (super_admin → IsiFleets tenant_admin). Add `current_tenant_id()`. Add the tenant predicate to all 50 policies. Make all 114 functions tenant-aware. Per-tenant uniques (phone, registration, location code). Per-tenant booking reference prefix (`IF-` becomes IsiFleets' setting). Tenant-prefixed storage paths (existing files moved). Edge Functions resolve the tenant. **Isolation test suite with a second tenant.** | None for IsiFleets users. | Previous policies/functions kept in a down-migration. Functions are redeployed from the previous commit. |
 | 3 | **De-hardcode config and branding** | `setting_definitions`/`tenant_settings`. Move ~37 settings. `tenant_brands` + branding bucket. CSS-variable theme. Per-domain manifest/icons. Replace "IsiFleets"/PGK/+675/ICCC strings with tenant or jurisdiction values. Per-jurisdiction fuel sync. | Same look for IsiFleets, now driven by data. | Old settings table kept read-only until phase 9. |
 | 4 | **Platform owner dashboard** | `/platform`: tenants, onboarding, domains, features, support access (time-limited, reason required, audited), platform audit. | New area for platform staff only. | Feature can be hidden; no data impact. |
@@ -128,6 +163,20 @@ Before every phase: take a database backup, run the full test suite (DB checks, 
 Phases 1–3 are the critical path. Nothing commercial can be sold safely before phase 2's isolation tests pass.
 
 ---
+
+## 4a. Billing models to prepare for (no production billing yet)
+
+The billing design (phase 5) must support, per tenant and per plan, without hardcoded figures:
+monthly subscriptions, per-vehicle licences, per-booking fees, royalties (percentage of fares), premium feature
+fees, setup and onboarding fees, managed-service fees and API usage fees. **No production billing and no automatic
+charging of customers or operators happens until it is designed, approved and tested.**
+
+## 4b. AI principles (future)
+
+- Critical financial, booking and operational transactions use **deterministic business rules and authorised APIs**,
+  never an AI model's judgement.
+- Any future AI agent acts only through the same authorised, tenant-scoped APIs as a person, with explicit
+  permissions, human approval for consequential actions, and a full audit trail.
 
 ## 5. Security principles (non-negotiable)
 
@@ -169,12 +218,14 @@ Phases 1–2 together are the first milestone worth reviewing.
 | # | Decision | Recommendation |
 |---|---|---|
 | D1 | What counts as a billable "active vehicle" in a month? | Any vehicle active (not `inactive`) on any day of the month, billed per vehicle with no daily proration. Simple and predictable. |
-| D2 | Platform name (the core product that is not IsiFleets) and the platform domain | Needed for `/platform`, emails, invoices and the default tenant subdomains. |
-| D3 | Domains | Subdomains (`operator.<platform-domain>`) for all tenants first; custom domains as a paid feature once hosting support is confirmed. |
+| D2 | Platform name and platform domain | **Answered:** Zotkat Mobility by Zotkat Technologies; domains provisional (see top). Still to confirm: the final domains and the IP ownership. |
+| D3 | Domains | Subdomains (`{tenant}.mobility.zotkat.com`, provisional) for all tenants first; custom domains as a paid feature once hosting support is confirmed. |
 | D4 | Plans and prices (self-service vs managed) | Example structure: monthly base fee + per active vehicle; managed = base + % of the operator's gross fares or a fixed per-vehicle management fee. Figures are yours to set; nothing is hardcoded. |
-| D5 | Invoice tax (e.g. PNG GST 10%), currency and invoice entity (Isiway Transport Solutions?) | Confirm with your accountant. |
+| D5 | Invoice tax (e.g. PNG GST 10%), currency and invoice entity (Zotkat Technologies?) | Confirm with your accountant. |
 | D6 | Can a tenant turn off a jurisdiction fare cap (ICCC)? | No for PNG tenants. It stays a jurisdiction compliance rule. |
 | D7 | Whose merchant account takes customer payments? | Each operator's own. The platform never holds fares. |
 | D8 | Backup budget | Enable point-in-time recovery on Supabase for production + nightly encrypted exports. |
 | D9 | IsiFleets' own subscription | A "founding tenant" plan with billing switched off but licences still counted, so reporting is real. |
 | D10 | Can one driver or customer belong to several operators? | Not for now. Separate records per operator (privacy and simpler isolation). |
+| D11 | Who is the Zotkat platform owner login? | Needed in Phase 2 before `platform_staff` gets its first row. Phase 1 left it empty. |
+| D12 | IsiFleets service type | Phase 1 set `self_service` as a placeholder. Change to `managed` if Zotkat staff will operate dispatch for IsiFleets. |

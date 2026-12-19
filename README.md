@@ -2,6 +2,8 @@
 
 **IsiDispatch** is the central booking and dispatch system for **IsiFleets** (Isiway Transport Solutions, Papua New Guinea). It launches with Port Moresby and Wewak, and more locations can be added without code changes.
 
+> **Platform note:** this codebase is becoming **Zotkat Mobility** (by Zotkat Technologies), a multi-tenant white-label platform; its dispatch module is **Zotkat Dispatch**. IsiFleets is the first operator (tenant) and keeps its own customer-facing branding. See [`docs/PLAN-multi-tenant-platform.md`](docs/PLAN-multi-tenant-platform.md) and [`docs/PHASE1-REPORT-zotkat-tenancy.md`](docs/PHASE1-REPORT-zotkat-tenancy.md).
+
 *One platform. Multiple locations. Multiple vehicle owners. One central booking centre.*
 
 | Customer booking (mobile) | Dispatch overview | Driver app (mobile) |
