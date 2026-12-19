@@ -20,9 +20,16 @@ create function auth.uid() returns uuid language sql stable as $$
                   nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid
 $$;
 grant execute on function auth.uid() to anon, authenticated;
--- Mirror current Supabase projects: NO automatic table grants to API roles.
--- (Functions still get PostgreSQL's default EXECUTE to PUBLIC.) Migrations
--- must grant everything explicitly — tests fail if they don't.
+-- Mirror the production project's default privileges: new public tables get
+-- TRUNCATE, REFERENCES, TRIGGER (and MAINTAIN on PostgreSQL 17) for the API
+-- roles, but no SELECT/INSERT/UPDATE/DELETE. (Functions still get PostgreSQL's
+-- default EXECUTE to PUBLIC.) Migrations must grant data access explicitly.
+do $$
+begin
+  execute 'alter default privileges in schema public grant truncate, references, trigger' ||
+          case when current_setting('server_version_num')::int >= 170000 then ', maintain' else '' end ||
+          ' on tables to anon, authenticated, service_role';
+end $$;
 create publication supabase_realtime;
 -- Storage stand-in, so the storage policies in the migrations are created and tested.
 create schema storage;

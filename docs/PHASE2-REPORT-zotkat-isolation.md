@@ -5,7 +5,7 @@
 | Date | 19 December 2026 |
 | Branch | `ccr-a26e2888-xznbqy` (commits 38ba937, 801eea8 and the backup/report commit) |
 | Production | **Unchanged.** It is still at migration 21 (Phase 1). Phase 2 is **not deployed**. |
-| Status | Developed and validated on staging copies of production. **Awaiting your approval to deploy.** |
+| Status | Developed and validated on staging copies of production. Revalidated on PostgreSQL 17.12, the same version as production. **Awaiting approval of [`PHASE2-DEPLOYMENT-CHECKLIST.md`](PHASE2-DEPLOYMENT-CHECKLIST.md).** |
 
 ## Summary
 
@@ -176,12 +176,13 @@ Bugs found and fixed during testing:
 
 | Suite | Result |
 |---|---|
-| Database: suites 10–26 (acceptance, pricing, payments, driver selection, Google usage, Phase 1) | **ALL PASSED** (461 checks) |
+| Database: suites 10–26 (acceptance, pricing, payments, driver selection, Google usage, Phase 1) | **ALL PASSED**: 462 checks, on PostgreSQL 16 and on 17.12 (production's version) |
 | TypeScript, production build | Clean |
 | Unit tests (vitest) | 55 passed |
 | Browser journeys: booking, pricing, driver selection, payments | 20 / 13 / 17 / 13 passed |
 | Staging rehearsal on an exact copy of production | Migrations 22–25 applied cleanly; business data identical (hash); IsiFleets' 33 settings preserved; prefix `IF`; admin sees all 8 bookings and 2 locations; public booking options and tracking of `IF-POM-000008` work |
-| Rehearsal on today's restored backup | Migrations 22–25 applied cleanly |
+| Full rehearsal from today's production export on PostgreSQL 17.12 (`scripts/phase2/rehearse.py`) | Production rebuilt locally (rows, grants and schema identical); Phase 2 applied; 30 business tables unchanged; 33 settings kept; rollback returns schema and rows exactly; re-applying is identical |
+| Old edge functions against the Phase 2 database (deployment window) | The old quote call and the old payment-setting read both still work |
 
 ## 7. Backup and restore status
 
@@ -195,16 +196,22 @@ See `docs/BACKUP-RESTORE.md`.
   tables restored identically into a scratch database. Wrong keys and tampered files are refused.
 - The in-database snapshot from Phase 1 is preserved.
 
-**Not done, because these need your decision:**
-- **Persistent destination and key custody.** The tested backup is temporary, in private session storage,
-  encrypted to a test key. Session storage does not count as a backup.
-- **Supabase backups.** The project currently has **no Supabase daily backups and no PITR**. Options and prices are
-  in the backup document: Pro about US$25/month with 7 daily backups; PITR about US$100/month for 7 days. Nothing
-  was enabled.
+**Infrastructure (updated 19 Dec):** Pro plan active, with **7 completed daily physical backups** (latest 18 Dec
+19:10 UTC). PITR is not enabled. Compute is Micro. All services are healthy (see `docs/INFRASTRUCTURE.md`).
+
+**Added since the first report:**
+- `storage_backup.py`: an encrypted backup of storage file contents, tested on production (3 buckets, 0 files) and on
+  sample files.
+- `--passphrase` mode, plus two ways to save backups permanently on your own drive (`BACKUP-RESTORE.md`).
+- Each backup now records production's grants, and `rehearse.py` repeats the whole rehearsal from a backup.
+
+**Waiting on you:** choose how the pre-migration backup reaches your drive (checklist item B2). The tested backups
+here are temporary and encrypted to a test key.
 
 ## 8. Remaining vulnerabilities and limitations
 
-1. **No managed backups** on the Supabase project (see §7). This is the largest operational risk.
+1. **No point-in-time recovery.** Recovery is to a daily backup (up to 24 hours of loss) or to the pre-migration
+   encrypted export. PITR is a paid option for later.
 2. **Spoofable Origin header.** Public requests choose their operator from the Origin header. It can be spoofed, but
    it only selects which operator's public booking page is used. All signed-in access depends on membership, and
    cross-operator records are refused by the guard.
@@ -235,21 +242,21 @@ What it does:
   pre-Phase-2 state.
 - Deletes the migration records.
 
-Verified on a copy of production:
-- **Schema:** identical to before Phase 2.
-- **Data:** identical, apart from audit rows recording the change.
+Regenerated on 19 Dec from today's production export, on PostgreSQL 17.12, with production's real grants. Verified:
+- **Schema:** identical to production before Phase 2, including all grants.
+- **Data:** identical, apart from the 49 audit rows recording the change and IsiFleets' `updated_at` timestamp.
 - **Re-applying** Phase 2 afterwards gives identical results.
 
 If data is damaged, restore from the backup as described in `docs/BACKUP-RESTORE.md`.
 
-## Proposed production deployment (needs your approval)
+## Production deployment
 
-1. Take a fresh encrypted backup to the approved destination, verify it, and create the in-database snapshot
-   `backup_phase2_<date>`.
-2. Regenerate and re-verify the rollback against the live schema.
-3. Apply migrations 22–25 in one maintenance window. Deploy the 4 edge functions and the app (Replit).
-4. Validate production: integrity, IsiFleets admin, public booking, tracking, driver flow, payments page.
-5. Afterwards, with your confirmed verified login: run `platform_bootstrap_owner`, then enrol MFA.
+See [`PHASE2-DEPLOYMENT-CHECKLIST.md`](PHASE2-DEPLOYMENT-CHECKLIST.md): pre-conditions, owner actions, ordered steps,
+checks, rollback plan and remaining blockers.
+
+**Hardening added during revalidation:** production's Supabase default privileges give the anonymous and signed-in
+roles TRUNCATE, REFERENCES, TRIGGER and MAINTAIN on every table. TRUNCATE ignores row level security. Migration 24
+now revokes them, a test checks it, and the rollback restores production's exact grants.
 
 ## 10. Proposed Phase 3 plan
 

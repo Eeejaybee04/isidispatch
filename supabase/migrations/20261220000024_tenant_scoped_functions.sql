@@ -1808,4 +1808,17 @@ revoke execute on function public.quote_context(uuid, text), public.payment_prov
 grant execute on function public.quote_context(uuid, text), public.payment_provider_mode(uuid),
   public.google_usage_take(text, integer) to service_role;
 
+-- -----------------------------------------------------------------------------
+-- E. Table privileges the API roles never need
+-- -----------------------------------------------------------------------------
+-- Supabase's default privileges give anon and authenticated TRUNCATE, REFERENCES,
+-- TRIGGER (and MAINTAIN on PostgreSQL 17) on every new public table. The app never
+-- uses them, and TRUNCATE ignores row level security, so they are removed.
+do $$
+begin
+  execute 'revoke truncate, references, trigger' ||
+          case when current_setting('server_version_num')::int >= 170000 then ', maintain' else '' end ||
+          ' on all tables in schema public from anon, authenticated';
+end $$;
+
 commit;

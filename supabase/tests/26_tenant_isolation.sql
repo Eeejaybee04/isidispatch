@@ -418,6 +418,11 @@ select test.ok((select string_agg(c.relname, ',') from pg_class c join pg_namesp
   'every table is either operator-owned or a reviewed platform table');
 select test.ok((select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
                 where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity) = 0, 'row level security is on for every table');
+select test.ok((select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace, unnest(array['anon', 'authenticated']) r
+                where n.nspname = 'public' and c.relkind in ('r', 'v', 'm')
+                  and (has_table_privilege(r, c.oid, 'TRUNCATE') or has_table_privilege(r, c.oid, 'TRIGGER')
+                       or has_table_privilege(r, c.oid, 'REFERENCES'))) = 0,
+  'API roles hold no TRUNCATE, TRIGGER or REFERENCES on any table (TRUNCATE would bypass row level security)');
 
 -- ---------------------------------------------------------------- Zotkat support access (grants) and MFA
 select test.login('owner2@op2.test');

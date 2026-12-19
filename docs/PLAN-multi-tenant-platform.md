@@ -4,7 +4,8 @@ Status (19 December 2026): **Phase 1 (tenancy foundation) is applied to producti
 [`PHASE1-REPORT-zotkat-tenancy.md`](PHASE1-REPORT-zotkat-tenancy.md).
 **Phase 2 (tenant isolation, roles, platform administration) is developed and validated on staging copies of
 production, but not deployed.** See [`PHASE2-REPORT-zotkat-isolation.md`](PHASE2-REPORT-zotkat-isolation.md) and
-[`BACKUP-RESTORE.md`](BACKUP-RESTORE.md). Production deployment awaits approval.
+[`BACKUP-RESTORE.md`](BACKUP-RESTORE.md). Production deployment awaits approval of
+[`PHASE2-DEPLOYMENT-CHECKLIST.md`](PHASE2-DEPLOYMENT-CHECKLIST.md). Infrastructure: [`INFRASTRUCTURE.md`](INFRASTRUCTURE.md).
 First written 18 December 2026 (commit `a70c06f`); updated for the Zotkat Mobility identity.
 
 Goal: one centrally maintained mobility platform licensed to many independent transport operators.

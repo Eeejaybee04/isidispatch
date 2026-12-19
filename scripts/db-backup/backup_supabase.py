@@ -2,7 +2,8 @@
 """Encrypted, verifiable backup of a Supabase project through the Management API (read-only).
 
 Usage:
-  python3 -I scripts/db-backup/backup_supabase.py <out_dir> <age_recipient_public_key>
+  python3 -I scripts/db-backup/backup_supabase.py <out_dir> <age_recipient_public_key | --passphrase>
+  --passphrase asks for a passphrase on the terminal instead (age scrypt); use a long, unique one
 Environment:
   SUPABASE_PROJECT_REF   project ref (required)
   SUPABASE_ACCESS_TOKEN  Management API token (optional when a proxy adds it)
@@ -18,7 +19,7 @@ Contents (inside one age-encrypted tar):
 Never written: secret values, API keys, service-role keys, SMTP/SMS/OAuth secrets.
 The plaintext folder is deleted after encryption. Only the holder of the age private key can read the backup.
 Customer personal data is inside: never commit the output, never upload it without the owner's approval.
-If storage holds objects, their bytes are not downloadable with the Management API: the script stops and says so.
+Storage file contents (object bytes) are backed up separately with storage_backup.py; this backup lists them.
 """
 import hashlib, json, os, shutil, subprocess, sys, tarfile, time, urllib.request
 
@@ -81,9 +82,6 @@ for t in ('buckets', 'objects'):
     dump_table('storage', t, 'storage')
 objects = man['tables']['storage.objects']['rows']
 man['_meta']['storage_objects'] = objects
-if objects:
-    shutil.rmtree(d)
-    sys.exit(f'storage holds {objects} objects: download their bytes with the storage API first (not automated here)')
 
 # recovery configuration (no secret values)
 json.dump(q("select version, name from supabase_migrations.schema_migrations order by version"),
@@ -97,6 +95,18 @@ json.dump(q("""
     where not tgisinternal and tgrelid::regclass::text not like 'auth.%'
   union all select 'snapshot_schema', nspname, null from pg_namespace where nspname like 'backup%'
   order by 1, 2"""), open(f'{d}/config/schema_fingerprint.json', 'w'), indent=1)
+# grants to the API roles, so a rehearsal copy can reproduce production's permissions exactly
+json.dump({
+    'tables': q("select c.relname n, coalesce(c.relacl, acldefault('r', c.relowner))::text[] a from pg_class c "
+                "where c.relnamespace = 'public'::regnamespace and c.relkind in ('r','v','m') order by 1"),
+    'columns': q("select c.relname || '.' || a.attname n, a.attacl::text[] a from pg_attribute a join pg_class c on c.oid = a.attrelid "
+                 "where c.relnamespace = 'public'::regnamespace and a.attacl is not null and not a.attisdropped order by 1"),
+    'functions': q("select p.oid::regprocedure::text n, coalesce(p.proacl, acldefault('f', p.proowner))::text[] a from pg_proc p "
+                   "where p.pronamespace = 'public'::regnamespace and p.prokind in ('f','p') order by 1"),
+    'default_privileges': q("select pg_get_userbyid(defaclrole) owner, defaclobjtype t, defaclacl::text[] a from pg_default_acl "
+                            "where defaclnamespace = 'public'::regnamespace order by 1, 2"),
+    'server_version': one("select current_setting('server_version') v"),
+}, open(f'{d}/config/acl.json', 'w'), indent=1)
 json.dump([{k: f.get(k) for k in ('slug', 'version', 'status', 'verify_jwt', 'updated_at')} for f in call('/functions')],
           open(f'{d}/config/edge_functions.json', 'w'), indent=1)
 json.dump(sorted(s['name'] for s in call('/secrets')), open(f'{d}/config/secret_names.json', 'w'), indent=1)
@@ -117,7 +127,8 @@ tar_path = f'{d}.tar'
 with tarfile.open(tar_path, 'w') as tf:
     tf.add(d, arcname=name)
 enc = f'{d}.tar.age'
-subprocess.run(['age', '-r', recipient, '-o', enc, tar_path], check=True)
+subprocess.run(['age', '-p', '-o', enc, tar_path] if recipient == '--passphrase'
+               else ['age', '-r', recipient, '-o', enc, tar_path], check=True)
 os.remove(tar_path)
 shutil.rmtree(d)
 sha = hashlib.sha256(open(enc, 'rb').read()).hexdigest()
@@ -125,4 +136,5 @@ open(f'{enc}.sha256', 'w').write(f'{sha}  {os.path.basename(enc)}\n')
 os.chmod(enc, 0o600)
 print(f'{enc}\nsha256 {sha}\nmigration {man["_meta"]["last_migration"]}, '
       f'{sum(1 for k in man["tables"] if k.startswith("public."))} public tables, '
-      f'{man["tables"]["auth.users"]["rows"]} logins, {objects} storage objects')
+      f'{man["tables"]["auth.users"]["rows"]} logins, {objects} storage objects'
+      + (' (back up their contents with storage_backup.py)' if objects else ''))

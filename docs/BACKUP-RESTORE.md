@@ -1,101 +1,143 @@
 # Zotkat Mobility — backup and restore procedure
 
-Applies to the production Supabase project `vklwvqixldlqhlpzeuqm`. Required before every production migration.
+Applies to the production Supabase project `isidispatch` (`vklwvqixldlqhlpzeuqm`). A backup is required before every
+production migration. Never commit backups, keys, tokens or passwords to GitHub.
 
-## What protects production today
+## Backup layers
 
-| Layer | Status (19 Dec 2026) | Notes |
+| Layer | Status (19 Dec 2026) | What it protects against |
 |---|---|---|
-| Supabase daily backups | **None listed** (`backups: []`) | The project's plan includes no daily backups. Pro includes 7 days. |
-| Supabase point-in-time recovery | **Off** | Paid add-on. It is not enabled, because it needs your approval. |
-| In-database snapshot `backup_phase1_20261219` | Present | Same database, so it does not protect against loss of the project. It supplements other backups only. |
-| Encrypted export (`backup_supabase.py`) | **Ready and tested** | It needs a persistent private destination that you approve (see below). |
+| Supabase daily backups (Pro) | **Active**: 7 completed physical backups, latest 18 Dec 19:10 UTC | Damage or loss within the last 7 days. Restored by Supabase, whole project at once. |
+| Point-in-time recovery | Not enabled (paid add-on) | — |
+| Encrypted database export (`backup_supabase.py`) | Tested on production | Anything, including loss of the Supabase account. You hold the only key. |
+| Encrypted storage export (`storage_backup.py`) | Tested on production (0 files today) | Loss of uploaded files (payment proofs, documents, photos) |
+| In-database snapshot schema | `backup_phase1_20261219`; `backup_phase2_<date>` is taken during deployment | Quick row-level comparison or repair after a migration. It is not a real backup, because it lives in the same database. |
 
-## Encrypted export
+**Do not restore a Supabase daily backup without a decision from the owner.** A restore replaces the whole project
+and loses everything written after the backup.
 
-```bash
-# one-time: the platform owner creates a key pair on their own computer and keeps the private key offline
-age-keygen -o zotkat-backup.key          # private key: never commit, never paste in chat, keep 2 offline copies
-age-keygen -y zotkat-backup.key          # public key (age1…): safe to share; used to encrypt
+## What the encrypted exports contain
 
-# take a backup (read-only on production)
-SUPABASE_PROJECT_REF=vklwvqixldlqhlpzeuqm SUPABASE_ACCESS_TOKEN=… \
-  python3 -I scripts/db-backup/backup_supabase.py <private_folder> <age1…public key>
-```
-
-The backup is one encrypted file, `supabase-<ref>-<UTC time>.tar.age`, with a `.sha256` file beside it. It contains:
-
-- **Database:** every public table, as exact Postgres row literals.
-- **Logins:** `auth.users`, `auth.identities` and `auth.mfa_factors`. Passwords stay as hashes.
-- **Storage:** bucket and object metadata. The script stops if objects exist, because the Management API cannot
-  download their bytes. There are 0 objects today.
-- **Recovery configuration:**
-  - migration history;
-  - a schema fingerprint (functions, policies, triggers, snapshot schemas);
-  - edge function versions and JWT settings;
+**Database export:** one `supabase-<ref>-<UTC time>.tar.age` file, with a `.sha256` file beside it.
+- Every public table, as exact Postgres row literals.
+- Logins: `auth.users`, `auth.identities` and `auth.mfa_factors`. Passwords stay hashed.
+- Storage bucket and file metadata.
+- Recovery configuration:
+  - migration history and a schema fingerprint;
+  - table and function grants;
+  - edge function versions;
   - secret **names**;
   - non-secret auth settings;
   - backup and PITR status.
-- **Manifest:** row counts, order-independent checksums of every table, and the sha256 of every file.
+- A manifest with row counts, checksums of every table, and the sha256 of every file.
 
-The backup never contains secret values, API keys, the service-role key, or SMTP, SMS or OAuth secrets. The
-plaintext is deleted as soon as it is encrypted. Without the private key the file cannot be read.
+**Storage export:** one `storage-<ref>-<UTC time>.tar.age` file, holding the content of every file in every bucket,
+the bucket settings, and the size and sha256 of each file.
+
+**Never included:** secret values, API keys, service keys, or SMTP, SMS or OAuth secrets. The plaintext is deleted as
+soon as it is encrypted.
+
+## Saving a backup permanently on your computer or external drive
+
+### Method A (recommended): run the backup on your own computer
+
+Production data then goes straight from Supabase to your machine. It never touches anyone else's storage.
+
+1. **Install the tools once.**
+   - Windows (PowerShell): `winget install Python.Python.3.12` and `winget install FiloSottile.age`
+   - macOS: `brew install python age`
+   - Linux: `sudo apt install python3 age`
+2. **Get the scripts.** Download `backup_supabase.py`, `storage_backup.py`, `verify_backup.py` and
+   `build_restore.py` from the repository folder `scripts/db-backup/` on GitHub (or clone the repository).
+3. **Create a temporary Supabase access token.** In the Supabase dashboard: Account → Access Tokens → Generate new
+   token. It gives full access to your account, so **delete it once the backup is done**.
+4. **Run the database backup.** Write it straight to the external drive. You'll be asked twice for a passphrase:
+   - Use a long one (at least 5 random words).
+   - Store it in a password manager, not on the same drive. **Without it the backup cannot be opened.**
+
+   Windows PowerShell (change `E:\zotkat-backups` to your drive):
+   ```powershell
+   $env:SUPABASE_PROJECT_REF="vklwvqixldlqhlpzeuqm"; $env:SUPABASE_ACCESS_TOKEN="<paste token here, in your terminal only>"
+   python -I backup_supabase.py E:\zotkat-backups --passphrase
+   ```
+   macOS / Linux:
+   ```bash
+   SUPABASE_PROJECT_REF=vklwvqixldlqhlpzeuqm SUPABASE_ACCESS_TOKEN=<token> \
+     python3 -I backup_supabase.py /Volumes/Backup/zotkat --passphrase
+   ```
+5. **Storage files** (only when there are files; there are 0 today). In the dashboard, go to Project Settings → API
+   Keys and copy the secret key. Then:
+   ```bash
+   SUPABASE_URL=https://vklwvqixldlqhlpzeuqm.supabase.co SUPABASE_SECRET_KEY=<secret key> \
+     python3 -I storage_backup.py backup <drive folder> --passphrase
+   ```
+6. **Check the files.**
+   - `python3 -I verify_backup.py <file.tar.age> --passphrase` should end with `BACKUP VERIFIED`.
+   - `python3 -I storage_backup.py verify <file.tar.age> --passphrase` should end with `STORAGE BACKUP VERIFIED`.
+7. **Keep two copies:** the external drive plus one other place you control, such as a second drive kept elsewhere.
+   Delete the access token (step 3). Clear the terminal history if the token was typed into it.
+
+### Method B: Claude prepares the file and you download it
+
+1. On your computer, run `age-keygen -o zotkat-backup.key`. Keep that file private and make 2 offline copies.
+2. Send only the **public** key: the line starting `age1…`, printed by `age-keygen -y zotkat-backup.key`. It is safe
+   to share.
+3. Claude encrypts the backup to that public key and sends the `.tar.age` file and its `.sha256` through the Claude
+   app. Only your private key can open the file.
+4. Save both files to the external drive. Check them with
+   `python3 -I verify_backup.py <file.tar.age> zotkat-backup.key`.
+
+Method B moves the encrypted file through the Claude app. Use it only if you approve that.
 
 ## Verification and restore test
 
-```bash
-python3 -I scripts/db-backup/verify_backup.py <file.tar.age> zotkat-backup.key restore_verify
-```
-
-The script:
-
+`verify_backup.py <file> <key | --passphrase> [scratch_db]`:
 1. checks the encrypted file's sha256;
 2. decrypts it into a private temporary folder;
-3. checks the sha256 of every file;
-4. recomputes the row counts and checksums of all 40 tables (public, auth, storage);
-5. builds a scratch local database from the repository migrations up to the backup's migration, restores every
-   public table, and compares the checksums inside PostgreSQL.
+3. checks every file's sha256;
+4. recomputes the row counts and checksums of all 40 tables;
+5. with `scratch_db`: rebuilds a local database from the repository migrations up to the backup's migration,
+   restores every public table, and compares the checksums inside PostgreSQL.
 
-The plaintext is always deleted afterwards. Never give it the production database.
+Never give it the production database. The plaintext is always deleted.
 
-**Tested 19 Dec 2026** on a fresh production export (migration 21; 35 public tables, 3 logins, 0 storage objects):
+`scripts/phase2/rehearse.py <file> <key | --passphrase> <rollback.sql>` does the complete migration rehearsal from a
+backup:
+1. rebuilds production locally (rows, grants and schema checked against production);
+2. applies Phase 2 and checks that IsiFleets' data and settings are unchanged;
+3. generates the rollback, runs it and proves that schema and rows return exactly;
+4. re-applies Phase 2.
 
-- All checks passed. All 35 public tables were restored identically.
-- Phase 2 migrations 22–25 were then applied cleanly on top of the restored data: tenant ids complete, prefix
-  `IF`, 25 isolation policies.
-- A wrong key is refused.
-- A file with one changed byte is refused.
+It needs a local PostgreSQL of the same major version as production (17).
 
-## Restoring production (only with the owner's explicit approval)
+### Results, 19 Dec 2026, on PostgreSQL 17.12
 
-1. **Stop writes.** Put the app in maintenance mode, or pause the Replit deployment.
-2. **Bring the schema to the backup's migration** (`manifest.json` → `_meta.last_migration`).
-   - Example: to undo Phase 2, run `supabase/rollback/20261220000022_25_phase2_down.sql`.
-3. **Restore the data.** Decrypt the file, then run `python3 -I scripts/db-backup/build_restore.py <folder>` with
-   the public table files and the manifest in one folder. Run the generated `restore.sql` as the database owner.
+| Test | Result |
+|---|---|
+| Database export of production (read-only) | 35 public tables, 3 logins, 0 files, migration 21 |
+| Verification | 47 file checksums and 40 table checksums correct; all 35 public tables restored identically |
+| Wrong key / one changed byte | Both refused |
+| Storage export of production (read-only) | 3 buckets, 0 files; verified |
+| Storage export test with sample files (nested folders, spaces, empty bucket) | All files restored byte-identical; a wrong key was refused |
+| Full rehearsal from the export | Passed (see the deployment checklist) |
+
+## Restoring (only with the owner's explicit approval)
+
+1. **Stop writes.** Pause the Replit deployment, or show a maintenance message.
+2. **Choose the source.**
+   - A Supabase daily backup, for whole-project recovery within 7 days. The owner starts it in the dashboard:
+     Database → Backups.
+   - Or the encrypted export, as below.
+3. **Bring the schema to the export's migration** (`manifest.json` → `_meta.last_migration`). To undo Phase 2, run
+   `supabase/rollback/20261220000022_25_phase2_down.sql`.
+4. **Restore the rows.** Decrypt the export. Put `public/*.rows.json` and a manifest in one folder, then run
+   `python3 -I build_restore.py <folder>`. Run `restore.sql` as `postgres`.
    - It runs in one transaction.
-   - It replaces the contents of every backed-up table, so records created after the backup are lost.
-4. **Logins (only if auth itself was lost).** In a new Supabase project:
-   - insert the `auth/*.rows.json` rows into the same tables in this order: users, identities, mfa_factors;
-   - set the secret names listed in `config/secret_names.json`;
-   - redeploy the edge functions in `config/edge_functions.json` from the repository.
-5. **Check the result.** Run the checksum query from `verify_backup.py` against production and compare it with the
-   manifest. Then sign in as a test user, check the booking options page, and track a recent booking.
-
-## Destination and key custody — awaiting approval
-
-Session storage is temporary and is **not** a backup location. The tested file is held only temporarily, in this
-session's private folder, encrypted to a **test key** that will be discarded. No production data has been sent to
-any external provider.
-
-| Option | Cost | Notes |
-|---|---|---|
-| A. Supabase Pro daily backups | Pro plan, about US$25/month | 7 days of daily backups, managed by Supabase. Restores the whole project. |
-| B. PITR add-on | About US$100/month for 7 days ($200 for 14, $400 for 28), on top of Pro | Restores to any second. Supabase stops taking daily backups when PITR is on. Not covered by the spend cap. Check compute requirements before enabling. |
-| C. Encrypted export to private storage you own | Storage cost only | For example, a private bucket on your own cloud account, or an offline drive held by the platform owner. Encrypted to your public key, so the storage provider cannot read it. |
-
-**Recommendation:** use C before every migration, plus A as a standing daily safety net. B is worth considering
-once paying operators depend on the platform.
-
-Prices are from Supabase's published pricing; confirm them on supabase.com/pricing before buying. Nothing has been
-purchased or enabled.
+   - It replaces every table, so records written after the backup are lost.
+5. **Logins (only if auth was lost).** In a new project:
+   - insert `auth/*.rows.json` in this order: users, identities, mfa_factors;
+   - set the secrets named in `config/secret_names.json`;
+   - redeploy the edge functions from the repository.
+6. **Storage.** Recreate the buckets from the storage manifest, then upload `files/<bucket>/<path>` to the same paths.
+7. **Check the result.** Compare the table checksums with the manifest. Then sign in, open the booking page and track
+   a recent booking.

@@ -55,7 +55,7 @@ w = out.append
 def acl_grants(acl, obj):
     """aclitem[] text -> GRANT statements for the API roles."""
     letters = {'r': 'select', 'a': 'insert', 'w': 'update', 'd': 'delete', 'D': 'truncate', 'x': 'references',
-               't': 'trigger', 'X': 'execute'}
+               't': 'trigger', 'm': 'maintain', 'X': 'execute'}
     res = []
     for item in acl:
         grantee, rest = item.split('=', 1)

@@ -2,7 +2,7 @@
 """Decrypt a backup_supabase.py backup, check its integrity, and test-restore it into a scratch local database.
 
 Usage:
-  python3 -I scripts/db-backup/verify_backup.py <backup.tar.age> <age_identity_file> [scratch_db]
+  python3 -I scripts/db-backup/verify_backup.py <backup.tar.age> <age_identity_file | --passphrase> [scratch_db]
 Steps:
   1. sha256 of the encrypted file matches <backup>.tar.age.sha256
   2. decrypts with the private key into a private temporary folder
@@ -33,7 +33,8 @@ ok('encrypted file checksum')
 tmp = tempfile.mkdtemp(prefix='verify-')
 os.chmod(tmp, 0o700)
 try:
-    subprocess.run(['age', '-d', '-i', identity, '-o', f'{tmp}/b.tar', enc], check=True)
+    subprocess.run(['age', '-d', '-o', f'{tmp}/b.tar', enc] if identity == '--passphrase'
+                   else ['age', '-d', '-i', identity, '-o', f'{tmp}/b.tar', enc], check=True)
     with tarfile.open(f'{tmp}/b.tar') as tf:
         tf.extractall(tmp, filter='data')
     os.remove(f'{tmp}/b.tar')
