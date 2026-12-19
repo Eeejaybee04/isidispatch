@@ -2,7 +2,9 @@
 
 Status (19 December 2026): **Phase 1 (tenancy foundation) is applied to production.** Its results are in
 [`PHASE1-REPORT-zotkat-tenancy.md`](PHASE1-REPORT-zotkat-tenancy.md).
-**Phase 2 is prepared for review only and must not start until the Phase 1 report is approved.**
+**Phase 2 (tenant isolation, roles, platform administration) is developed and validated on staging copies of
+production, but not deployed.** See [`PHASE2-REPORT-zotkat-isolation.md`](PHASE2-REPORT-zotkat-isolation.md) and
+[`BACKUP-RESTORE.md`](BACKUP-RESTORE.md). Production deployment awaits approval.
 First written 18 December 2026 (commit `a70c06f`); updated for the Zotkat Mobility identity.
 
 Goal: one centrally maintained mobility platform licensed to many independent transport operators.
@@ -86,7 +88,7 @@ Rejected options:
 | **Platform** | Platform owner, platform support | Tenants, plans, subscriptions, licences, invoices, feature flags, platform health. **No tenant operational data** unless a time-limited, audited *support access* is opened. |
 | **Tenant** | Operator admin, dispatcher, driver, vehicle owner, customer | Only their own tenant. Branch (location) restrictions keep working inside a tenant. |
 
-Roles move from `profiles.role` to **`tenant_memberships (user_id, tenant_id, role)`** (roles: `operator_admin`, `dispatcher`, `driver`, `vehicle_owner`). Zotkat staff go in `platform_staff (user_id, role)` (roles: `platform_owner` = Zotkat super-admin, `platform_support`). Today's IsiFleets `super_admin` becomes `operator_admin` of IsiFleets. *Phase 1 created these tables and mirrors `profiles.role` into memberships; `profiles.role` is still what grants access until Phase 2.*
+Roles move from `profiles.role` to **`tenant_memberships (user_id, tenant_id, role)`** (roles: `operator_admin`, `dispatcher`, `driver`, `vehicle_owner`). Zotkat staff go in `platform_staff (user_id, role)` (roles: `platform_owner` = Zotkat super-admin, `platform_support`). Today's IsiFleets `super_admin` becomes `operator_admin` of IsiFleets. *Phase 1 created these tables and mirrors `profiles.role` into memberships. Phase 2 (built, not deployed) makes memberships the source of truth, with the roles `operator_owner`, `operator_admin`, `dispatcher`, `finance_officer`, `fleet_manager`, `vehicle_owner`, `driver` and `customer`; platform roles grant no operator access except through operator-approved grants.*
 
 ### 2.3 Tenant resolution
 
