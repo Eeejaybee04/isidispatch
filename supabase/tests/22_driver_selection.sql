@@ -104,11 +104,11 @@ select test.ok((:'cars'::jsonb ->> 'count')::int = 1
            and public.haversine_km(:'real_lat'::numeric, :'real_lng'::numeric,
                  (:'cars'::jsonb -> 'cells' -> 0 ->> 'lat')::numeric, (:'cars'::jsonb -> 'cells' -> 0 ->> 'lng')::numeric) <= 0.25,
   'home map shows cars on a ~300 m grid: never the exact spot, never more than ~250 m off');
-update public.settings set value = '1000' where key = 'nearby_car_precision_m';
+select test.set_setting('nearby_car_precision_m', '1000');
 select test.ok(public.haversine_km(:'real_lat'::numeric, :'real_lng'::numeric,
                  (public.nearby_cars(:'tst') -> 'cells' -> 0 ->> 'lat')::numeric, (public.nearby_cars(:'tst') -> 'cells' -> 0 ->> 'lng')::numeric) <= 0.75,
   'map precision is an admin setting');
-update public.settings set value = '300' where key = 'nearby_car_precision_m';
+select test.set_setting('nearby_car_precision_m', '300');
 
 -- ---------------------------------------------------------------- choose a driver
 create function test.driver_quote(p_loc uuid, p_driver uuid, p_vehicle uuid, p_source text default 'google') returns jsonb
@@ -149,14 +149,14 @@ select pin as pin1 from public.booking_pins where booking_id = :'b1' \gset
 select test.login('ana@demo.test');
 select test.fails('select * from public.booking_pins', 'permission denied', 'drivers cannot read pickup PINs');
 reset role;
-update public.settings set value = '1' where key = 'require_payment_before_dispatch';
+select test.set_setting('require_payment_before_dispatch', '1');
 select test.login('ana@demo.test');
 select (public.driver_respond(:'b1', true)).status as s \gset
 select test.ok(:'s' = 'accepted', 'driver accepts the request');
 select test.fails(format($$select public.update_trip_status(%L, 'driver_en_route')$$, :'b1'), 'payment to be confirmed',
   'with the payment gate on, an unpaid card booking cannot be dispatched');
 reset role;
-update public.settings set value = '0' where key = 'require_payment_before_dispatch';
+select test.set_setting('require_payment_before_dispatch', '0');
 select test.login('ana@demo.test');
 select (public.update_trip_status(:'b1', 'driver_en_route')).status as s \gset
 select (public.driver_heartbeat(-9.002, 147.002) ->> 'stored')::boolean as x \gset

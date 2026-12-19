@@ -9,7 +9,7 @@ reset role;
 
 select id as t1 from public.tenants where is_default \gset
 select test.ok((select count(*) = 1 from public.tenants where is_default), 'exactly one default (first) tenant exists');
-select test.ok((select name = (select value #>> '{}' from public.settings where key = 'company_name') and slug ~ '^[a-z0-9-]+$'
+select test.ok((select name = (select value #>> '{}' from public.tenant_settings where tenant_id = :'t1' and key = 'company_name') and slug ~ '^[a-z0-9-]+$'
                 from public.tenants where id = :'t1'), 'first tenant is named from the existing company name setting, not hardcoded');
 select test.ok((select jurisdiction_code = 'PG' and status = 'active' from public.tenants where id = :'t1'), 'first tenant is active in Papua New Guinea');
 
@@ -45,7 +45,7 @@ select test.ok((select not m.is_active from public.tenant_memberships m join aut
   'removing a role deactivates the membership');
 
 -- ---------------------------------------------------------------- second (test) tenant
-insert into public.tenants(slug, name, jurisdiction_code, status) values ('test-operator', 'Test Operator', 'PG', 'onboarding') returning id as t2 \gset
+insert into public.tenants(slug, name, jurisdiction_code, status, booking_prefix) values ('test-operator', 'Test Operator', 'PG', 'onboarding', 'TO') returning id as t2 \gset
 insert into public.locations(code, name, province, tenant_id) values ('TOP', 'Test Operator Base', 'NCD', :'t2') returning id as loc2 \gset
 select test.ok((select tenant_id = :'t2' from public.locations where id = :'loc2'), 'a record can be created for another tenant');
 insert into public.service_zones(location_id, name) values (:'loc2', 'Zone B') returning tenant_id as zt \gset
@@ -71,8 +71,9 @@ select test.login('john@demo.test');
 select test.ok((select count(*) from public.tenant_memberships where user_id <> auth.uid()) = 0, 'a driver sees only their own membership');
 select test.ok((select count(*) from public.tenants) = 1 and (select id from public.tenants) = :'t1', 'a driver sees only their own tenant');
 select test.fails($$insert into public.tenants(slug, name, jurisdiction_code) values ('x', 'Hack', 'PG')$$, 'permission denied', 'users cannot create tenants');
-select test.fails('select * from public.platform_staff', 'permission denied', 'platform staff list is private');
-select test.fails('select * from public.tenant_domains', 'permission denied', 'domain list is private');
+-- Phase 2: these tables are readable through RLS, and rows are filtered
+select test.ok((select count(*) from public.platform_staff) = 0, 'platform staff list is private');
+select test.ok((select count(*) from public.tenant_domains) = 0, 'a driver cannot see domain records');
 reset role;
 
 -- leave the test tenant's rows in place: they prove later suites tolerate a second tenant

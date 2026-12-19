@@ -19,8 +19,14 @@ select id as wwk_pk from public.pricing_rules where location_id = (select id fro
 create function test.service() returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', '', false);
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', false);
   perform set_config('role', 'service_role', false);
 end $$;
+-- read pricing internals as the database owner (they are not callable from the API)
+create function test.fuel(p_location uuid, p_type public.fuel_type, p_on date default null) returns public.fuel_prices
+  language sql stable security definer as $$ select * from public.current_fuel_price(p_location, p_type, p_on) $$;
+create function test.rule(p_location uuid, p_at timestamptz default now()) returns public.pricing_rules
+  language sql stable security definer as $$ select * from public.current_pricing_rule(p_location, p_at) $$;
 grant execute on function test.service() to anon, authenticated, service_role;
 grant usage on schema test to service_role;
 grant execute on all functions in schema test to service_role;
@@ -69,7 +75,7 @@ select public.create_fare_quote(jsonb_build_object('location_id', :'pom', 'vehic
   'trip_km', 40, 'trip_minutes', 55, 'pickup_km', 12, 'return_km', 30, 'distance_source', 'google')) as q1 \gset
 -- The upgrade keeps live prices: the current version is still per-km and quotes K164 as before.
 select test.ok((:'q1'::jsonb ->> 'total')::numeric = 164 and (:'q1'::jsonb ->> 'out_of_town')::boolean
-               and (select pricing_model from public.current_pricing_rule(:'pom')) = 'per_km',
+               and (select pricing_model from test.rule(:'pom')) = 'per_km',
   'upgrade does not change live prices (still per-km, K164) and detects out-of-town');
 select public.create_fare_quote(jsonb_build_object('location_id', :'pom', 'service_class', 'comfort',
   'pickup_lat', -9.4438, 'pickup_lng', 147.1803, 'destination_lat', -9.47, 'destination_lng', 147.20,
@@ -91,7 +97,7 @@ select location_id, is_enabled, flag_fall, running_cost_per_km, per_minute, mini
   charge_pickup_from_depot, commute_round_trip_km, commute_trips_per_day,
   'cost_based', wear_per_km, labour_per_minute, base_cost, owner_margin_pct, management_fee_pct,
   payment_fee_pct, payment_fee_fixed, repositioning_pct, assumed_pickup_km, max_pickup_km_charged, avg_speed_kmh, now()
-from public.current_pricing_rule(:'pom');
+from test.rule(:'pom');
 select test.service();
 select public.create_fare_quote(jsonb_build_object('location_id', :'pom', 'vehicle_category', 'sedan',
   'pickup_lat', -9.4438, 'pickup_lng', 147.1803, 'destination_lat', -9.40, 'destination_lng', 146.78,
@@ -150,32 +156,32 @@ reset role;
 select test.service();
 -- normal monthly change (+5 %) from the ICCC sync → active immediately
 select public.record_fuel_price(:'pom', 'petrol', 6.50, date '2026-12-07', 'iccc', 'https://iccc.gov.pg/test') is not null as x \gset
-select test.ok((public.current_fuel_price(:'pom', 'petrol', date '2026-12-08')).price_per_litre = 6.5, 'normal ICCC change is applied automatically');
+select test.ok((test.fuel(:'pom', 'petrol', date '2026-12-08')).price_per_litre = 6.5, 'normal ICCC change is applied automatically');
 select public.record_fuel_price(:'pom', 'petrol', 6.50, date '2026-12-07', 'iccc') is not null as x \gset
 select test.ok((select count(*) from public.fuel_prices where location_id = :'pom' and fuel_type = 'petrol' and effective_from = '2026-12-07') = 1, 'sync is idempotent (no duplicate month)');
 -- abnormal change (+60 %) → held for review, old price still used
 select public.record_fuel_price(:'pom', 'diesel', 10.70, date '2026-12-07', 'iccc') is not null as x \gset
-select test.ok((public.current_fuel_price(:'pom', 'diesel', date '2026-12-08')).price_per_litre = 6.6901, 'abnormal automatic change is held for admin review');
+select test.ok((test.fuel(:'pom', 'diesel', date '2026-12-08')).price_per_litre = 6.6901, 'abnormal automatic change is held for admin review');
 select test.ok((select count(*) from public.notifications where type = 'fuel_review') >= 1, 'admins are notified to review the fuel price');
 -- ICCC average change applied to Wewak (no exact price in the notice text)
 select public.apply_fuel_average_change('petrol', 0.2677, date '2026-12-07', 'https://iccc.gov.pg/test', array[:'pom'::uuid]) as n \gset
-select test.ok((public.current_fuel_price(:'wwk', 'petrol', date '2026-12-08')).price_per_litre = 6.7812
-  and (public.current_fuel_price(:'wwk', 'petrol', date '2026-12-08')).source = 'iccc_average_change', 'Wewak updated by ICCC all-centres average change');
+select test.ok((test.fuel(:'wwk', 'petrol', date '2026-12-08')).price_per_litre = 6.7812
+  and (test.fuel(:'wwk', 'petrol', date '2026-12-08')).source = 'iccc_average_change', 'Wewak updated by ICCC all-centres average change');
 reset role;
 select test.login('admin@demo.test');
 select id as pending_fuel from public.fuel_prices where status = 'pending_review' limit 1 \gset
 select public.review_fuel_price(:'pending_fuel', true) is not null as x \gset
-select test.ok((public.current_fuel_price(:'pom', 'diesel', date '2026-12-08')).price_per_litre = 10.70, 'admin approval activates the reviewed price');
+select test.ok((test.fuel(:'pom', 'diesel', date '2026-12-08')).price_per_litre = 10.70, 'admin approval activates the reviewed price');
 -- manual correction for Wewak replaces the derived price
 select public.record_fuel_price(:'wwk', 'petrol', 6.80, date '2026-12-07', 'manual', null, 'From ICCC PDF') is not null as x \gset
-select test.ok((public.current_fuel_price(:'wwk', 'petrol', date '2026-12-08')).price_per_litre = 6.80, 'manual correction from the ICCC PDF replaces the estimate');
+select test.ok((test.fuel(:'wwk', 'petrol', date '2026-12-08')).price_per_litre = 6.80, 'manual correction from the ICCC PDF replaces the estimate');
 select test.fails(format($$update public.fuel_prices set price_per_litre = 1 where id = %L$$, :'pending_fuel'), 'permission denied', 'fuel prices cannot be edited from the app');
 -- new pricing version
 insert into public.pricing_rules(location_id, flag_fall, running_cost_per_km, minimum_fare, city_radius_km, consumption, fuel_types,
   apply_regulated_cap, cap_flag_fall, cap_per_km, created_by)
 select location_id, 6, running_cost_per_km, minimum_fare, city_radius_km, consumption, fuel_types, true, 5, 6.7, auth.uid()
 from public.pricing_rules where location_id = :'pom' order by effective_from desc limit 1;
-select test.ok((public.current_pricing_rule(:'pom')).flag_fall = 6, 'admin can publish a new pricing version');
+select test.ok((test.rule(:'pom')).flag_fall = 6, 'admin can publish a new pricing version');
 select test.ok((select count(*) from public.pricing_rules where location_id = :'pom') = 4, 'old pricing versions are kept for history');
 select test.ok((public.simulate_fare(:'pom', 'sedan', 10, 0, 0, false) ->> 'total')::numeric > 0, 'admin fare simulator works');
 reset role;
@@ -192,7 +198,7 @@ reset role;
 select test.service();
 select public.record_fuel_price(:'wwk', 'diesel', 7.0076, date '2027-01-08', 'manual', null, 'exact from PDF') is not null as x \gset
 select public.record_fuel_price(:'wwk', 'diesel', 7.01, date '2027-01-08', 'iccc') is not null as x \gset
-select test.ok((public.current_fuel_price(:'wwk', 'diesel', date '2027-01-09')).price_per_litre = 7.0076, 'automatic sync keeps a precise price within 1 toea');
+select test.ok((test.fuel(:'wwk', 'diesel', date '2027-01-09')).price_per_litre = 7.0076, 'automatic sync keeps a precise price within 1 toea');
 reset role;
 
 -- Accounts whose role arrives in app_metadata after insert still get access.

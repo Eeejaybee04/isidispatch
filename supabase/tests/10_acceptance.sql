@@ -12,11 +12,33 @@ grant usage on schema test to anon, authenticated;
 create function test.login(p_email text) returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', (select id::text from auth.users where email = p_email), false);
+  perform set_config('request.jwt.claims', '', false);
   perform set_config('role', 'authenticated', false);
+end $$;
+-- Signed in with a second factor (MFA): the JWT carries aal2
+create function test.login_mfa(p_email text) returns void language plpgsql as $$
+begin
+  perform set_config('request.jwt.claim.sub', (select id::text from auth.users where email = p_email), false);
+  perform set_config('request.jwt.claims', json_build_object('sub', (select id from auth.users where email = p_email),
+                     'role', 'authenticated', 'aal', 'aal2')::text, false);
+  perform set_config('role', 'authenticated', false);
+end $$;
+-- Settings are per operator (Phase 2): change the default operator's value,
+-- or the platform value for platform-scope keys.
+create function test.set_setting(p_key text, p_value jsonb, p_tenant uuid default null) returns void language plpgsql as $$
+begin
+  if (select scope from public.settings where key = p_key) = 'platform' then
+    update public.settings set value = p_value where key = p_key;
+  else
+    insert into public.tenant_settings(tenant_id, key, value)
+    values (coalesce(p_tenant, (select id from public.tenants where is_default)), p_key, p_value)
+    on conflict (tenant_id, key) do update set value = excluded.value;
+  end if;
 end $$;
 create function test.anon(p_ip text default '203.0.113.10') returns void language plpgsql as $$
 begin
   perform set_config('request.jwt.claim.sub', '', false);
+  perform set_config('request.jwt.claims', '', false);
   perform set_config('request.headers', json_build_object('x-forwarded-for', p_ip)::text, false);
   perform set_config('role', 'anon', false);
 end $$;

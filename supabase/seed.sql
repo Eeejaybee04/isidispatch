@@ -54,7 +54,7 @@ from (values
 ) as v(code, owner, reg, make, model, yr, colour, cat, seats)
 join public.locations l on l.code = v.code
 join public.vehicle_owners o on o.full_name = v.owner
-on conflict (registration_number) do nothing;
+on conflict (tenant_id, registration_number) do nothing;
 
 -- Demo drivers (no login yet — link via Admin → Drivers → "Create login")
 insert into public.drivers(location_id, full_name, phone, licence_number, licence_expiry, notes, verification_status)
@@ -76,6 +76,8 @@ join public.drivers d on d.full_name = x.driver
 join public.vehicles v on v.registration_number = x.reg;
 
 -- Demo contact numbers (replace with official IsiFleets numbers)
-update public.settings set value = '"67570000000"' where key = 'company_whatsapp' and value = 'null'::jsonb;
-update public.settings set value = '"+675 7000 0000"' where key = 'company_phone' and value = 'null'::jsonb;
+update public.tenant_settings set value = '"67570000000"' where key = 'company_whatsapp' and value = 'null'::jsonb
+   and tenant_id = (select id from public.tenants where is_default);
+update public.tenant_settings set value = '"+675 7000 0000"' where key = 'company_phone' and value = 'null'::jsonb
+   and tenant_id = (select id from public.tenants where is_default);
 update public.locations set operating_hours = '{}'::jsonb;

@@ -65,7 +65,7 @@ select (public.cancel_booking((select id from public.bookings where reference = 
 reset role;
 
 -- ---------------------------------------------------------------- test mode on
-update public.settings set value = '"sandbox"' where key = 'online_payment_provider';
+select test.set_setting('online_payment_provider', '"sandbox"');
 select test.anon();
 select test.ok((public.get_booking_options() -> 'settings' ->> 'online_payment_provider') = 'sandbox', 'the booking site can see that test mode is on');
 select test.fails('select * from public.payment_intents', 'permission denied', 'the public cannot read payment attempts');
@@ -201,7 +201,7 @@ select (public.cancel_booking((select id from public.bookings where reference = 
 reset role;
 
 -- ---------------------------------------------------------------- cashless option
-update public.settings set value = '0' where key = 'cash_bookings_allowed';
+select test.set_setting('cash_bookings_allowed', '0');
 select test.ana_ready();
 select test.service();
 select test.driver_quote(:'tst', :'ana', :'tveh') as q7 \gset
@@ -210,7 +210,7 @@ select test.anon('203.0.113.77');
 select test.fails(format($$select public.create_public_booking_v2(jsonb_build_object('location_id', %L, 'customer_name', 'Cash', 'customer_phone', '72550007', 'pickup_location', 'A', 'destination', 'B', 'pickup_lat', -9.0, 'pickup_lng', 147.0, 'payment_method', 'cash', 'fare_quote_id', %L))$$, :'tst', :'q7'::jsonb ->> 'quote_id'),
   'cashless', 'when cashless, app bookings cannot choose cash');
 reset role;
-update public.settings set value = '1' where key = 'cash_bookings_allowed';
-update public.settings set value = '"none"' where key = 'online_payment_provider';
+select test.set_setting('cash_bookings_allowed', '1');
+select test.set_setting('online_payment_provider', '"none"');
 
 select 'ONLINE PAYMENT TESTS COMPLETE';
