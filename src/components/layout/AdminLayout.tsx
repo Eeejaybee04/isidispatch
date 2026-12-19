@@ -2,13 +2,14 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   BarChart3, Bell, Building2, CarFront, CircleDollarSign, ClipboardList, Fuel, LayoutDashboard, LogOut, MapPin,
-  Layers, Menu, Radio, Settings, Tags, UserRound, Users, X,
+  Layers, Menu, Radio, Settings, ShieldCheck, Tags, UserRound, Users, X,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useRealtime } from '@/hooks/useRealtime';
 import { supabase } from '@/lib/supabase';
 import { pngDateTime } from '@/lib/format';
-import type { Location, Notification } from '@/lib/types';
+import type { AppRole, Location, Notification } from '@/lib/types';
+import { AREA_ROLES } from '../RequireRole';
 import { Logo } from '../Brand';
 import { OfflineBanner } from '../OfflineBanner';
 import { cx, Select } from '../ui';
@@ -30,25 +31,30 @@ export function useLocationFilter() {
   return v;
 }
 
-const NAV = [
+const NAV: { to: string; label: string; icon: typeof Settings; end?: boolean; roles?: AppRole[] }[] = [
   { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
-  { to: '/admin/bookings', label: 'Bookings', icon: ClipboardList },
-  { to: '/admin/dispatch', label: 'Live Dispatch', icon: Radio },
-  { to: '/admin/customers', label: 'Customers', icon: Users },
-  { to: '/admin/drivers', label: 'Drivers', icon: UserRound },
-  { to: '/admin/vehicles', label: 'Vehicles', icon: CarFront },
-  { to: '/admin/owners', label: 'Vehicle Owners', icon: Building2, admin: true },
-  { to: '/admin/locations', label: 'Locations', icon: MapPin, admin: true },
-  { to: '/admin/service-classes', label: 'Service Classes', icon: Layers, admin: true },
-  { to: '/admin/pricing', label: 'Pricing & Fuel', icon: Fuel, admin: true },
-  { to: '/admin/fares', label: 'Fixed Fares', icon: Tags },
-  { to: '/admin/payments', label: 'Payments', icon: CircleDollarSign },
-  { to: '/admin/reports', label: 'Reports', icon: BarChart3 },
-  { to: '/admin/settings', label: 'Settings', icon: Settings, admin: true },
+  { to: '/admin/bookings', label: 'Bookings', icon: ClipboardList, roles: AREA_ROLES.dispatch },
+  { to: '/admin/dispatch', label: 'Live Dispatch', icon: Radio, roles: AREA_ROLES.dispatch },
+  { to: '/admin/customers', label: 'Customers', icon: Users, roles: AREA_ROLES.dispatch },
+  { to: '/admin/drivers', label: 'Drivers', icon: UserRound, roles: AREA_ROLES.fleet },
+  { to: '/admin/vehicles', label: 'Vehicles', icon: CarFront, roles: AREA_ROLES.fleet },
+  { to: '/admin/owners', label: 'Vehicle Owners', icon: Building2, roles: AREA_ROLES.owners },
+  { to: '/admin/locations', label: 'Locations', icon: MapPin, roles: AREA_ROLES.admin },
+  { to: '/admin/service-classes', label: 'Service Classes', icon: Layers, roles: AREA_ROLES.admin },
+  { to: '/admin/pricing', label: 'Pricing & Fuel', icon: Fuel, roles: AREA_ROLES.pricing },
+  { to: '/admin/fares', label: 'Fixed Fares', icon: Tags, roles: AREA_ROLES.dispatch },
+  { to: '/admin/payments', label: 'Payments', icon: CircleDollarSign, roles: AREA_ROLES.finance },
+  { to: '/admin/reports', label: 'Reports', icon: BarChart3, roles: AREA_ROLES.finance },
+  { to: '/admin/settings', label: 'Settings', icon: Settings, roles: AREA_ROLES.admin },
+  { to: '/admin/security', label: 'Sign-in security', icon: ShieldCheck },
 ];
+const ROLE_LABEL: Record<string, string> = {
+  operator_owner: 'Operator Owner', operator_admin: 'Administrator', dispatcher: 'Booking Officer / Dispatcher',
+  finance_officer: 'Finance Officer', fleet_manager: 'Fleet Manager',
+};
 
 export function AdminLayout() {
-  const { profile, locations, isSuperAdmin, signOut, role } = useAuth();
+  const { profile, locations, signOut, role, context, switchTenant } = useAuth();
   const [open, setOpen] = useState(false);
   const [locationId, setLocationIdState] = useState<string | null>(() => {
     try { return localStorage.getItem('isd.location') || null; } catch { return null; }
@@ -67,7 +73,8 @@ export function AdminLayout() {
     locationCode: (id) => locations.find((l) => l.id === id)?.code ?? '—',
   }), [locationId, locations]);
 
-  const nav = NAV.filter((n) => !n.admin || isSuperAdmin);
+  const nav = NAV.filter((n) => !n.roles || (role !== null && n.roles.includes(role)));
+  const others = (context?.memberships ?? []).filter((m) => m.tenant_id !== context?.tenant?.id);
 
   return (
     <LocCtx.Provider value={filter}>
@@ -80,7 +87,12 @@ export function AdminLayout() {
             <Logo light small />
             <button className="rounded p-1 lg:hidden" onClick={() => setOpen(false)} aria-label="Close menu"><X className="h-5 w-5" /></button>
           </div>
-          <p className="px-5 pb-3 text-[11px] font-medium uppercase tracking-widest text-emerald-200/70">IsiDispatch</p>
+          <p className="px-5 pb-3 text-[11px] font-medium uppercase tracking-widest text-emerald-200/70" data-testid="operator-name">
+            {context?.tenant?.name ?? 'Dispatch'}
+          </p>
+          {context?.via_platform_grant && (
+            <p className="mx-3 mb-2 rounded bg-amber-400/20 px-2 py-1 text-[11px] text-amber-100">Zotkat support access (time-limited)</p>
+          )}
           <nav className="space-y-0.5 px-3">
             {nav.map((n) => (
               <NavLink key={n.to} to={n.to} end={n.end} onClick={() => setOpen(false)}
@@ -92,7 +104,14 @@ export function AdminLayout() {
           </nav>
           <div className="absolute inset-x-0 bottom-0 border-t border-white/10 p-4">
             <p className="truncate text-sm font-medium">{profile?.full_name || 'Staff'}</p>
-            <p className="text-xs text-emerald-200/80">{role === 'super_admin' ? 'Super Administrator' : 'Booking Officer / Dispatcher'}</p>
+            <p className="text-xs text-emerald-200/80">{ROLE_LABEL[context?.role ?? ''] ?? (role === 'super_admin' ? 'Administrator' : 'Staff')}</p>
+            {others.length > 0 && (
+              <select aria-label="Switch operator" className="mt-2 w-full rounded bg-white/10 px-2 py-1 text-xs text-white"
+                value="" onChange={(e) => { if (e.target.value) switchTenant(e.target.value).catch((err) => alert((err as Error).message)); }}>
+                <option value="">Switch operator…</option>
+                {others.map((m) => <option key={m.tenant_id} value={m.tenant_id} className="text-ink">{m.name}{m.mfa_required ? ' (needs MFA)' : ''}</option>)}
+              </select>
+            )}
             <button onClick={signOut} className="mt-3 inline-flex items-center gap-2 text-xs text-emerald-100 hover:text-white">
               <LogOut className="h-3.5 w-3.5" /> Sign out
             </button>

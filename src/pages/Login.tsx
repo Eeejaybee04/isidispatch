@@ -23,17 +23,43 @@ export function safeNext(next: string | null): string | null {
 }
 
 export default function Login() {
-  const { session, role, loading } = useAuth();
+  const { session, role, loading, mfaNeeded, refresh } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Second step: accounts with an authenticator app enter its 6-digit code
+  const [mfaFactor, setMfaFactor] = useState<string | null>(null);
+  const [code, setCode] = useState('');
 
   useEffect(() => {
-    if (!loading && session && role) navigate(safeNext(params.get('next')) ?? homeFor(role), { replace: true });
-  }, [loading, session, role, navigate, params]);
+    if (!loading && session && role && !mfaFactor) navigate(safeNext(params.get('next')) ?? homeFor(role), { replace: true });
+  }, [loading, session, role, navigate, params, mfaFactor]);
+
+  // Ask for the code when the account has MFA set up but this session has not used it
+  useEffect(() => {
+    if (!session || loading) return;
+    (async () => {
+      const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (data?.currentLevel === 'aal1' && data?.nextLevel === 'aal2') {
+        const { data: f } = await supabase.auth.mfa.listFactors();
+        const totp = f?.totp?.find((x) => x.status === 'verified');
+        if (totp) setMfaFactor(totp.id);
+      }
+    })();
+  }, [session, loading]);
+
+  async function verifyCode(e: FormEvent) {
+    e.preventDefault();
+    if (!mfaFactor) return;
+    setBusy(true); setError(null);
+    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: mfaFactor, code: code.trim() });
+    setBusy(false);
+    if (error) { setError('That code did not work. Check the time on your phone and try the newest code.'); return; }
+    setMfaFactor(null); setCode(''); await refresh();
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -54,7 +80,16 @@ export default function Login() {
       <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
         <Link to="/"><Logo /></Link>
         <h1 className="mt-5 text-lg font-semibold">Staff &amp; driver login</h1>
-        <p className="text-sm text-gray-500">IsiDispatch — central booking &amp; dispatch</p>
+        <p className="text-sm text-gray-500">Central booking &amp; dispatch</p>
+        {mfaFactor ? (
+          <form onSubmit={verifyCode} className="mt-5 space-y-4" data-testid="mfa-form">
+            <Field label="Code from your authenticator app" hint="6 digits">
+              <Input big inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} required autoFocus />
+            </Field>
+            {error && <Alert>{error}</Alert>}
+            <Button type="submit" size="lg" block loading={busy}>Verify</Button>
+          </form>
+        ) : (
         <form onSubmit={submit} className="mt-5 space-y-4">
           <Field label="Email or driver phone number" hint="Drivers: use your mobile number, e.g. 7100 0003">
             <Input big autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} required />
@@ -63,9 +98,13 @@ export default function Login() {
             <Input big type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
           </Field>
           {error && <Alert>{error}</Alert>}
-          {session && !loading && !role && <Alert tone="amber">Your account is not active yet. Contact the IsiFleets administrator.</Alert>}
+          {session && !loading && !role && mfaNeeded && params.get('mfa') && (
+            <Alert tone="amber">This area needs a second sign-in step. <Link to="/security" className="underline">Set up an authenticator app</Link>, then sign in again.</Alert>
+          )}
+          {session && !loading && !role && !mfaNeeded && <Alert tone="amber">Your account is not active yet. Contact your operator's administrator.</Alert>}
           <Button type="submit" size="lg" block loading={busy}>Sign in</Button>
         </form>
+        )}
         {session && <button onClick={() => supabase.auth.signOut()} className="mt-4 text-xs text-gray-500 underline">Sign out</button>}
       </div>
     </div>

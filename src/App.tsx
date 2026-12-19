@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { PublicLayout } from './components/layout/PublicLayout';
-import { RequireRole } from './components/RequireRole';
+import { ADMIN_ROLES, AREA_ROLES as A, RequireRole, RequireSession } from './components/RequireRole';
 import { Spinner } from './components/ui';
 import Landing from './pages/public/Landing';
 import Book from './pages/public/Book';
@@ -33,6 +33,7 @@ const DriverSales = lazy(() => import('./pages/driver/DriverSales'));
 const WalkIn = lazy(() => import('./pages/driver/WalkIn'));
 const DriverApply = lazy(() => import('./pages/public/DriverApply'));
 const ServiceClasses = lazy(() => import('./pages/admin/ServiceClasses'));
+const Security = lazy(() => import('./pages/admin/Security'));
 
 export default function App() {
   return (
@@ -53,22 +54,24 @@ export default function App() {
             <Route path="/drive/apply" element={<DriverApply />} />
           </Route>
           <Route path="/login" element={<Login />} />
+          <Route path="/security" element={<RequireSession><Security /></RequireSession>} />
 
-          <Route path="/admin" element={<RequireRole roles={['super_admin', 'dispatcher']}><AdminLayout /></RequireRole>}>
+          <Route path="/admin" element={<RequireRole roles={ADMIN_ROLES}><AdminLayout /></RequireRole>}>
             <Route index element={<Overview />} />
-            <Route path="bookings" element={<Bookings />} />
-            <Route path="dispatch" element={<Dispatch />} />
-            <Route path="customers" element={<Customers />} />
-            <Route path="drivers" element={<Drivers />} />
-            <Route path="vehicles" element={<Vehicles />} />
-            <Route path="fares" element={<Fares />} />
-            <Route path="payments" element={<Payments />} />
-            <Route path="reports" element={<Reports />} />
-            <Route path="owners" element={<RequireRole roles={['super_admin']}><Owners /></RequireRole>} />
-            <Route path="locations" element={<RequireRole roles={['super_admin']}><Locations /></RequireRole>} />
-            <Route path="settings" element={<RequireRole roles={['super_admin']}><SettingsPage /></RequireRole>} />
-            <Route path="pricing" element={<RequireRole roles={['super_admin']}><Pricing /></RequireRole>} />
-            <Route path="service-classes" element={<RequireRole roles={['super_admin']}><ServiceClasses /></RequireRole>} />
+            <Route path="bookings" element={<RequireRole roles={A.dispatch}><Bookings /></RequireRole>} />
+            <Route path="dispatch" element={<RequireRole roles={A.dispatch}><Dispatch /></RequireRole>} />
+            <Route path="customers" element={<RequireRole roles={A.dispatch}><Customers /></RequireRole>} />
+            <Route path="drivers" element={<RequireRole roles={A.fleet}><Drivers /></RequireRole>} />
+            <Route path="vehicles" element={<RequireRole roles={A.fleet}><Vehicles /></RequireRole>} />
+            <Route path="fares" element={<RequireRole roles={A.dispatch}><Fares /></RequireRole>} />
+            <Route path="payments" element={<RequireRole roles={A.finance}><Payments /></RequireRole>} />
+            <Route path="reports" element={<RequireRole roles={A.finance}><Reports /></RequireRole>} />
+            <Route path="owners" element={<RequireRole roles={A.owners}><Owners /></RequireRole>} />
+            <Route path="locations" element={<RequireRole roles={A.admin}><Locations /></RequireRole>} />
+            <Route path="settings" element={<RequireRole roles={A.admin}><SettingsPage /></RequireRole>} />
+            <Route path="pricing" element={<RequireRole roles={A.pricing}><Pricing /></RequireRole>} />
+            <Route path="service-classes" element={<RequireRole roles={A.admin}><ServiceClasses /></RequireRole>} />
+            <Route path="security" element={<Security />} />
           </Route>
 
           <Route path="/driver" element={<RequireRole roles={['driver']}><DriverLayout /></RequireRole>}>

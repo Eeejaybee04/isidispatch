@@ -25,7 +25,7 @@ type Dialog = null | { kind: 'edit'; d: DriverBoardRow | null } | { kind: 'vehic
 
 export default function Drivers() {
   const { locationId, locations, locationName } = useLocationFilter();
-  const { isSuperAdmin } = useAuth();
+  const { canFleet } = useAuth();
   const toast = useToast();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [view, setView] = useState<View>('all');
@@ -47,7 +47,7 @@ export default function Drivers() {
   return (
     <div>
       <PageHeader title="Drivers" subtitle="Managed drivers by operating location"
-        actions={isSuperAdmin && <Button icon={<Plus className="h-4 w-4" />} onClick={() => setDialog({ kind: 'edit', d: null })}>Register driver</Button>} />
+        actions={canFleet && <Button icon={<Plus className="h-4 w-4" />} onClick={() => setDialog({ kind: 'edit', d: null })}>Register driver</Button>} />
       <QueryError error={q.error} onRetry={q.reload} />
       <div className="mb-3 overflow-x-auto">
         <Segmented value={view} onChange={setView} options={[
@@ -73,7 +73,7 @@ export default function Drivers() {
                 <Td className="text-xs">{d.licence_number ?? '—'}{d.licence_expiry && <span className={`block ${d.licence_expiry < today ? 'font-semibold text-red-700' : 'text-gray-500'}`}>exp {pngDate(d.licence_expiry)}</span>}</Td>
                 <Td>{d.profile_id ? <Badge tone="green">Active</Badge> : <Badge>None</Badge>}</Td>
                 <Td>
-                  {isSuperAdmin && (
+                  {canFleet && (
                     <div className="flex flex-wrap gap-1">
                       <IconBtn label="Review" onClick={() => setReviewId(d.id)}><FileCheck2 className="h-4 w-4" /></IconBtn>
                       <IconBtn label="Edit" onClick={() => setDialog({ kind: 'edit', d })}><Pencil className="h-4 w-4" /></IconBtn>

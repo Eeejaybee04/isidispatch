@@ -44,7 +44,11 @@ Deno.serve(async (req) => {
   if (rlErr) return json({ error: 'Pricing is temporarily unavailable' }, 500);
   if (!allowed) return json({ error: 'Too many price checks. Please wait a few minutes.' }, 429);
 
-  const { data: ctx, error: ctxErr } = await db.rpc('quote_context', { p_location: location_id });
+  // The browser's site decides which operator's public pricing may be used
+  // (checked in the database against verified operator domains).
+  const clientOrigin = req.headers.get('origin') ?? '';
+  const { data: ctx, error: ctxErr } = await db.rpc('quote_context', { p_location: location_id, p_origin: clientOrigin });
+  if (ctxErr?.message?.includes('another operator')) return json({ error: ctxErr.message }, 403);
   if (ctxErr || !ctx) return json({ error: 'Unknown location' }, 400);
   if (!ctx.enabled) return json({ error: 'Instant pricing is not available here yet. Dispatch will confirm your fare.' }, 409);
   const depot: LatLng | null = ctx.depot_lat != null ? { lat: Number(ctx.depot_lat), lng: Number(ctx.depot_lng) } : null;
@@ -95,7 +99,7 @@ Deno.serve(async (req) => {
       location_id, ...r, booking_type: bookingType,
       pickup_lat: pickup.lat, pickup_lng: pickup.lng, destination_lat: destination.lat, destination_lng: destination.lng,
       trip_km: legs.tripKm, trip_minutes: legs.tripMinutes,
-      return_km: legs.returnKm, distance_source: source, client_ip: ip,
+      return_km: legs.returnKm, distance_source: source, client_ip: ip, client_origin: clientOrigin,
     } });
     if (error) return json({ error: error.message }, 400);
     quotes.push({ ...quote, route_polyline: routePolyline });
@@ -113,7 +117,7 @@ Deno.serve(async (req) => {
     else {
       const passengers = Math.min(Math.max(Number(body.passengers) || 1, 1), 60);
       const { data: found, error: fErr } = await db.rpc('find_available_drivers', { p: {
-        location_id, pickup_lat: pickup.lat, pickup_lng: pickup.lng, passengers } });
+        location_id, pickup_lat: pickup.lat, pickup_lng: pickup.lng, passengers, client_origin: clientOrigin } });
       if (fErr) return json({ error: 'Could not load available drivers' }, 500);
       type Candidate = { driver_id: string; vehicle_id: string; lat: number; lng: number; straight_km: number;
         photo_path: string | null; vehicle: { photo_path: string | null } & Record<string, unknown>; [k: string]: unknown };
@@ -137,7 +141,7 @@ Deno.serve(async (req) => {
           if (!leg) continue;   // no road from this driver to the pickup
           const pickupMinutes = leg.minutes ?? Math.round(leg.km / 30 * 60);
           const { data: q, error } = await db.rpc('create_fare_quote', { p: {
-            location_id, driver_id: c.driver_id, vehicle_id: c.vehicle_id, booking_type: bookingType,
+            location_id, driver_id: c.driver_id, vehicle_id: c.vehicle_id, booking_type: bookingType, client_origin: clientOrigin,
             pickup_lat: pickup.lat, pickup_lng: pickup.lng, destination_lat: destination.lat, destination_lng: destination.lng,
             trip_km: legs.tripKm, trip_minutes: legs.tripMinutes, pickup_km: leg.km, pickup_minutes: pickupMinutes,
             return_km: legs.returnKm, distance_source: source, client_ip: ip } });

@@ -37,23 +37,23 @@ const REPORTS: Record<Tab, { title: string; fn: string; admin?: boolean; cols: C
 
 export default function Reports() {
   const { locationId, locationName } = useLocationFilter();
-  const { isSuperAdmin } = useAuth();
+  const { canFinance } = useAuth();
   const [tab, setTab] = useState<Tab>('daily');
   const [from, setFrom] = useState(pngToday(-6));
   const [to, setTo] = useState(pngToday());
   const r = REPORTS[tab];
 
   const q = useQuery(async () => {
-    if (r.admin && !isSuperAdmin) return [];
+    if (r.admin && !canFinance) return [];
     const args: Record<string, unknown> = { p_from: from, p_to: to };
     if (tab !== 'location') args.p_location = locationId;
     return rpc<Record<string, unknown>[]>(r.fn, args);
-  }, [tab, from, to, locationId, isSuperAdmin]);
+  }, [tab, from, to, locationId, canFinance]);
   const rows = q.data ?? [];
   const totals = Object.fromEntries(r.cols.filter((c) => c.money || ['total_bookings', 'completed', 'cancelled', 'trips', 'assigned', 'accepted', 'declined'].includes(c.key))
     .map((c) => [c.key, rows.filter((x) => x.location_code !== 'ALL').reduce((s, x) => s + Number(x[c.key] ?? 0), 0)]));
 
-  const tabs = (Object.keys(REPORTS) as Tab[]).filter((t) => !REPORTS[t].admin || isSuperAdmin);
+  const tabs = (Object.keys(REPORTS) as Tab[]).filter((t) => !REPORTS[t].admin || canFinance);
   return (
     <div>
       <PageHeader title="Reports" subtitle={`${locationId && tab !== 'location' ? locationName(locationId) : 'All locations'} · ${pngDate(from)} – ${pngDate(to)} (PNG time)`}

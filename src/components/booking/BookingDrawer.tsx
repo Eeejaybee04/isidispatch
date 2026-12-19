@@ -22,7 +22,7 @@ type Panel = null | 'fare' | 'assign' | 'cancel' | 'reschedule' | 'payment' | 'r
 
 export function BookingDrawer({ bookingId, onClose }: { bookingId: string | null; onClose: () => void }) {
   const toast = useToast();
-  const { isSuperAdmin } = useAuth();
+  const { canFinance } = useAuth();
   const [panel, setPanel] = useState<Panel>(null);
   const q = useQuery(async () => {
     if (!bookingId) return null;
@@ -62,7 +62,7 @@ export function BookingDrawer({ bookingId, onClose }: { bookingId: string | null
             {NEXT[b.status] && <Button size="sm" variant="success" icon={<ArrowRight className="h-4 w-4" />} onClick={() => run(() => api.updateStatus(b.id, NEXT[b.status]!, 'Updated by dispatch'), 'Status updated')}>Mark {BOOKING_STATUS[NEXT[b.status]!].label}</Button>}
             {['pending', 'confirmed'].includes(b.status) && <Button size="sm" variant="secondary" icon={<CalendarClock className="h-4 w-4" />} onClick={() => setPanel('reschedule')}>Reschedule</Button>}
             {b.status !== 'cancelled' && fare != null && outstanding > 0 && <Button size="sm" variant="secondary" icon={<CircleDollarSign className="h-4 w-4" />} onClick={() => setPanel('payment')}>Record payment</Button>}
-            {isSuperAdmin && Number(b.amount_paid) > 0 && <Button size="sm" variant="secondary" onClick={() => setPanel('refund')}>Refund</Button>}
+            {canFinance && Number(b.amount_paid) > 0 && <Button size="sm" variant="secondary" onClick={() => setPanel('refund')}>Refund</Button>}
             {!['trip_completed', 'cancelled'].includes(b.status) && <Button size="sm" variant="danger" icon={<XCircle className="h-4 w-4" />} onClick={() => setPanel('cancel')}>Cancel</Button>}
           </div>
 

@@ -607,6 +607,27 @@ begin
   return null;
 end $$;
 
+-- auth app_metadata changes (e.g. a new sign-in provider) must never bring
+-- back a role that an operator removed: once a user has any membership,
+-- memberships decide.
+create or replace function public.handle_user_role_update()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare v_role public.app_role;
+begin
+  if exists (select 1 from public.tenant_memberships where user_id = new.id) then return new; end if;
+  begin
+    v_role := (new.raw_app_meta_data ->> 'role')::public.app_role;
+  exception when others then
+    return new;
+  end;
+  if v_role is null then return new; end if;
+  insert into public.profiles (id, full_name, phone, role, is_active)
+  values (new.id, coalesce(new.raw_user_meta_data ->> 'full_name', ''), new.raw_user_meta_data ->> 'phone', v_role, true)
+  on conflict (id) do update set role = excluded.role, is_active = true
+    where public.profiles.role is null;
+  return new;
+end $$;
+
 create or replace function public.tg_profiles_guard()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin

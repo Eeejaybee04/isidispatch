@@ -51,7 +51,7 @@ try {
   a.on('pageerror', (e) => errors.push('admin: ' + e.message));
 
   await check('online payment is off by default', async () => {
-    if (sql(`select value #>> '{}' from settings where key = 'online_payment_provider'`) !== 'none') throw new Error('default should be none');
+    if (sql(`select value #>> '{}' from tenant_settings where tenant_id = (select id from tenants where is_default) and key = 'online_payment_provider'`) !== 'none') throw new Error('default should be none');
   });
   await check('admin switches on TEST MODE (BSP shown as not connected yet)', async () => {
     await a.goto(BASE + '/admin/settings');
@@ -62,7 +62,7 @@ try {
     await card.getByTestId('save-online-payments').click();
     await a.getByText('Online payment settings saved').waitFor();
     await card.getByText(/TEST MODE is on/).waitFor();
-    if (sql(`select value #>> '{}' from settings where key = 'online_payment_provider'`) !== 'sandbox') throw new Error('setting not saved');
+    if (sql(`select value #>> '{}' from tenant_settings where tenant_id = (select id from tenants where is_default) and key = 'online_payment_provider'`) !== 'sandbox') throw new Error('setting not saved');
     await shot(a, '40-admin-online-payments');
   });
 
@@ -203,7 +203,7 @@ try {
     await card.getByRole('tab', { name: 'Off' }).click();
     await card.getByTestId('save-online-payments').click();
     await a.getByText('Online payment settings saved').waitFor();
-    if (sql(`select string_agg(value #>> '{}', ',' order by key) from settings where key in ('cash_bookings_allowed','online_payment_provider')`) !== '1,none') throw new Error('not restored');
+    if (sql(`select string_agg(value #>> '{}', ',' order by key) from tenant_settings where tenant_id = (select id from tenants where is_default) and key in ('cash_bookings_allowed','online_payment_provider')`) !== '1,none') throw new Error('not restored');
   });
   if (errors.length) throw new Error('page errors: ' + errors.join(' | '));
 } finally { await browser.close(); }

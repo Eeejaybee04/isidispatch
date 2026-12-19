@@ -17,17 +17,17 @@ type Row = Vehicle & { vehicle_owners: { full_name: string } | null; vehicle_ass
 
 export default function Vehicles() {
   const { locationId, locations, locationName } = useLocationFilter();
-  const { isSuperAdmin } = useAuth();
+  const { canFleet } = useAuth();
   const toast = useToast();
   const [edit, setEdit] = useState<Row | 'new' | null>(null);
   const [transfer, setTransfer] = useState<Row | null>(null);
 
   const q = useQuery(async () => {
-    let query = supabase.from('vehicles').select(`*, ${isSuperAdmin ? 'vehicle_owners(full_name), ' : ''}vehicle_assignments(ended_at, drivers(full_name))`).order('registration_number');
+    let query = supabase.from('vehicles').select(`*, ${canFleet ? 'vehicle_owners(full_name), ' : ''}vehicle_assignments(ended_at, drivers(full_name))`).order('registration_number');
     if (locationId) query = query.eq('location_id', locationId);
     return (await must(query)) as unknown as Row[];
-  }, [locationId, isSuperAdmin]);
-  const owners = useQuery(async () => isSuperAdmin ? (await must(supabase.from('vehicle_owners').select('id, full_name').eq('is_active', true).order('full_name'))) as { id: string; full_name: string }[] : [], [isSuperAdmin]);
+  }, [locationId, canFleet]);
+  const owners = useQuery(async () => canFleet ? (await must(supabase.from('vehicle_owners').select('id, full_name').eq('is_active', true).order('full_name'))) as { id: string; full_name: string }[] : [], [canFleet]);
   const classes = useQuery(async () => (await must(supabase.from('service_classes').select('id, name, is_active').order('sort_order'))) as { id: string; name: string; is_active: boolean }[], []);
   const className = (id: string | null | undefined) => classes.data?.find((c) => c.id === id)?.name ?? 'No class';
   const photoInput = useRef<HTMLInputElement>(null);
@@ -50,11 +50,11 @@ export default function Vehicles() {
   return (
     <div>
       <PageHeader title="Vehicles" subtitle="Managed vehicles. Only available, registered and insured vehicles can be dispatched."
-        actions={isSuperAdmin && <Button icon={<Plus className="h-4 w-4" />} onClick={() => setEdit('new')}>Add vehicle</Button>} />
+        actions={canFleet && <Button icon={<Plus className="h-4 w-4" />} onClick={() => setEdit('new')}>Add vehicle</Button>} />
       <QueryError error={q.error} onRetry={q.reload} />
       <Card>
         {q.loading && !q.data ? <Spinner /> : (
-          <Table head={['Vehicle', 'Location', ...(isSuperAdmin ? ['Owner / fee'] : []), 'Driver', 'Status', 'Rego / insurance expiry', '']}
+          <Table head={['Vehicle', 'Location', ...(canFleet ? ['Owner / fee'] : []), 'Driver', 'Status', 'Rego / insurance expiry', '']}
             empty={!(q.data ?? []).length && <EmptyState title="No vehicles yet" />}>
             {(q.data ?? []).map((v) => (
               <tr key={v.id}>
@@ -63,11 +63,11 @@ export default function Vehicles() {
                   <span className="block text-xs text-gray-500">{v.make} {v.model}{v.year ? ` · ${v.year}` : ''}{v.colour ? ` · ${v.colour}` : ''}</span>
                   <span className="block text-xs text-gray-500"><span className="font-medium text-gray-700">{className(v.service_class_id)}</span> · {VEHICLE_CATEGORIES[v.category]} · {v.seating_capacity} seats</span></div></div></Td>
                 <Td>{locationName(v.location_id)}</Td>
-                {isSuperAdmin && <Td>{v.vehicle_owners?.full_name ?? '—'}<span className="block text-xs text-gray-500">Isiway fee {Number(v.management_fee_percent)}%</span></Td>}
+                {canFleet && <Td>{v.vehicle_owners?.full_name ?? '—'}<span className="block text-xs text-gray-500">Management fee {Number(v.management_fee_percent)}%</span></Td>}
                 <Td>{v.vehicle_assignments?.find((a) => !a.ended_at)?.drivers?.full_name ?? <span className="text-gray-400">—</span>}</Td>
                 <Td><VehicleStatusBadge status={v.status} /></Td>
                 <Td className="text-xs"><span className="block">Rego {expiry(v.registration_expiry)}</span><span className="block">Insurance {expiry(v.insurance_expiry)}</span></Td>
-                <Td>{isSuperAdmin && <div className="flex flex-wrap gap-1">
+                <Td>{canFleet && <div className="flex flex-wrap gap-1">
                   <IconBtn label="Edit" onClick={() => setEdit(v)}><Pencil className="h-4 w-4" /></IconBtn>
                   <IconBtn label="Transfer" onClick={() => setTransfer(v)}><ArrowLeftRight className="h-4 w-4" /></IconBtn>
                   <IconBtn label="Upload photo" onClick={() => { setPhotoFor(v); photoInput.current?.click(); }}><Camera className="h-4 w-4" /></IconBtn>

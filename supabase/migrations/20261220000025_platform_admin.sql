@@ -190,7 +190,7 @@ declare v_scope text; v_t uuid := public.current_tenant_id();
 begin
   select scope into v_scope from public.settings where key = p_key;
   if v_scope is null then perform public._err('Unknown setting'); end if;
-  if p_value is null then perform public._err('A value is required'); end if;
+  p_value := coalesce(p_value, 'null'::jsonb);  -- cleared value
   if v_scope = 'platform' then
     perform public._require_platform(array['platform_owner', 'platform_admin']);
     update public.settings set value = p_value, updated_by = auth.uid(), updated_at = now() where key = p_key;

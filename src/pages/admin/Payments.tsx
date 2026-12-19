@@ -20,9 +20,9 @@ type Tab = 'verify' | 'cash' | 'all' | 'expenses';
 
 export default function Payments() {
   const { locationId, locationCode } = useLocationFilter();
-  const { isSuperAdmin } = useAuth();
+  const { canFinance } = useAuth();
   const toast = useToast();
-  const [tab, setTab] = useState<Tab>(isSuperAdmin ? 'verify' : 'cash');
+  const [tab, setTab] = useState<Tab>(canFinance ? 'verify' : 'cash');
   const [openBooking, setOpenBooking] = useState<string | null>(null);
   const [reject, setReject] = useState<PRow | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -51,9 +51,9 @@ export default function Payments() {
     <div>
       <PageHeader title="Payments" subtitle="Payment collection is tracked separately from revenue allocation."
         actions={<Segmented value={tab} onChange={(t) => { setTab(t); setSelected(new Set()); }} options={[
-          ...(isSuperAdmin ? [{ value: 'verify' as Tab, label: 'Verify electronic' }] : []),
+          ...(canFinance ? [{ value: 'verify' as Tab, label: 'Verify electronic' }] : []),
           { value: 'cash', label: 'Driver cash' }, { value: 'all', label: 'All payments' },
-          ...(isSuperAdmin ? [{ value: 'expenses' as Tab, label: 'Expenses' }] : []),
+          ...(canFinance ? [{ value: 'expenses' as Tab, label: 'Expenses' }] : []),
         ]} />} />
       <QueryError error={q.error} onRetry={q.reload} />
 

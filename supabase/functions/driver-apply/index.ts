@@ -33,7 +33,7 @@ Deno.serve(async (req) => {
   const { data: limitRow } = await db.from('settings').select('value').eq('key', 'driver_application_ip_limit_per_day').maybeSingle();
   const { data: allowed } = await db.rpc('check_rate_limit', { p_action: 'driver_application', p_ip: ip,
     p_limit: Number(limitRow?.value ?? 5), p_window_minutes: 1440 });
-  if (!allowed) return json({ error: 'Too many applications from this connection today. Please try again tomorrow or call IsiFleets.' }, 429);
+  if (!allowed) return json({ error: 'Too many applications from this connection today. Please try again tomorrow or call the operator.' }, 429);
 
   // Check every file before storing anything.
   const files: { type: string; file: File }[] = [];
@@ -60,7 +60,8 @@ Deno.serve(async (req) => {
     documents.push({ doc_type: type, storage_path: path });
   }
 
-  const p: Record<string, unknown> = { id, documents, consent: form.get('consent') === 'true' };
+  // client_origin: the database checks the application is for the operator this site belongs to
+  const p: Record<string, unknown> = { id, documents, consent: form.get('consent') === 'true', client_origin: req.headers.get('origin') ?? '' };
   for (const k of FIELDS) p[k] = String(form.get(k) ?? '').slice(0, 300);
   const { data, error } = await db.rpc('submit_driver_application', { p });
   if (error) { await cleanup(); return json({ error: error.message }, 400); }

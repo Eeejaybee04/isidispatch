@@ -77,15 +77,16 @@ Deno.serve(async (req) => {
     } catch (e) {
       await db.rpc('payment_fail', { p_intent: intent.intent_id, p_reason: (e as Error).message, p_cancelled: false });
       console.error('checkout failed:', (e as Error).message);
-      return json({ error: e instanceof ProviderNotConnected ? 'Online payment is not available yet. Please call IsiFleets.' : 'The payment page could not be opened. Please try again.' }, 502);
+      return json({ error: e instanceof ProviderNotConnected ? 'Online payment is not available yet. Please call the operator.' : 'The payment page could not be opened. Please try again.' }, 502);
     }
   }
 
   if (body.action === 'sandbox_result') {
     // TEST MODE only: the test page's Approve / Decline buttons. No money moves.
     if (!validUuid(body.intent_id)) return json({ error: 'Payment not found' }, 404);
-    const { data: mode } = await db.from('settings').select('value').eq('key', 'online_payment_provider').maybeSingle();
-    if (mode?.value !== 'sandbox') return json({ error: 'Test mode is off' }, 403);
+    // the payment provider setting of the operator that owns this payment
+    const { data: mode } = await db.rpc('payment_provider_mode', { p_intent: body.intent_id });
+    if (mode !== 'sandbox') return json({ error: 'Test mode is off' }, 403);
     const { data: row } = await db.from('payment_intents').select('id, amount, provider, is_sandbox, provider_ref, bookings!inner(tracking_token)')
       .eq('id', body.intent_id).maybeSingle();
     const b = row as unknown as { id: string; amount: number; provider: string; is_sandbox: boolean; provider_ref: string | null; bookings: { tracking_token: string } } | null;

@@ -38,7 +38,7 @@ async function withRole(req, fn) {
   try {
     await client.query('begin');
     await client.query(`select set_config('role', $1, true), set_config('request.jwt.claims', $2, true), set_config('request.headers', $3, true)`,
-      [role, JSON.stringify(claims), JSON.stringify({ 'x-forwarded-for': req.socket.remoteAddress })]);
+      [role, JSON.stringify(claims), JSON.stringify({ 'x-forwarded-for': req.socket.remoteAddress, origin: req.headers.origin, referer: req.headers.referer })]);
     const out = await fn(client);
     await client.query('commit');
     return out;
@@ -153,9 +153,15 @@ async function handleRpc(client, fn, args) {
     select p.proretset, t.typtype, t.typname from pg_proc p join pg_type t on t.oid = p.prorettype
     join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1 limit 1`, [fn]);
   if (!meta.length) throw Object.assign(new Error(`function ${fn} not found`), { status: 404 });
+  // json/jsonb parameters take any JSON value (like PostgREST): send it as JSON text
+  const { rows: argTypes } = await client.query(`
+    select a.name, t.typname from pg_proc p join pg_namespace n on n.oid = p.pronamespace,
+      unnest(p.proargnames, p.proargtypes::oid[]) a(name, typ) join pg_type t on t.oid = a.typ
+    where n.nspname = 'public' and p.proname = $1`, [fn]);
+  const jsonArg = new Set(argTypes.filter((r) => r.typname === 'json' || r.typname === 'jsonb').map((r) => r.name));
   const values = []; const named = [];
   for (const [k, v] of Object.entries(args || {})) {
-    values.push(v === null ? null : Array.isArray(v) ? `{${v.join(',')}}` : typeof v === 'object' ? JSON.stringify(v) : String(v));
+    values.push(v === null ? null : jsonArg.has(k) ? JSON.stringify(v) : Array.isArray(v) ? `{${v.join(',')}}` : typeof v === 'object' ? JSON.stringify(v) : String(v));
     named.push(`${ident(k)} => $${values.length}`);
   }
   const call = `public.${ident(fn)}(${named.join(', ')})`;
@@ -186,8 +192,8 @@ const server = http.createServer(async (req, res) => {
       const mid = { lat: b.pickup.lat, lng: b.destination.lng };  // fake road shape with a bend
       const polyline = encodePolyline([b.pickup, mid, b.destination]);
       const out = await withRole({ headers: { authorization: '' }, socket: req.socket }, async (c) => {
-        await c.query("select set_config('role', 'service_role', true), set_config('request.jwt.claims', '{}', true)");
-        const ctx = (await c.query('select public.quote_context($1) j', [b.location_id])).rows[0].j;
+        await c.query(`select set_config('role', 'service_role', true), set_config('request.jwt.claims', '{"role":"service_role"}', true)`);
+        const ctx = (await c.query('select public.quote_context($1, $2) j', [b.location_id, req.headers.origin ?? ''])).rows[0].j;
         const depot = ctx.depot_lat != null ? { lat: Number(ctx.depot_lat), lng: Number(ctx.depot_lng) } : null;
         const legs = estimatedLegs(b.pickup, b.destination, depot, Number(ctx.road_factor));
         const base = { location_id: b.location_id, booking_type: b.booking_type,
@@ -226,16 +232,16 @@ const server = http.createServer(async (req, res) => {
       // Stand-in for the payments Edge Function (sandbox provider only), using the same DB functions.
       const b = JSON.parse(body || '{}');
       const out = await withRole({ headers: { authorization: '' }, socket: req.socket }, async (c) => {
-        await c.query("select set_config('role', 'service_role', true), set_config('request.jwt.claims', '{}', true)");
+        await c.query(`select set_config('role', 'service_role', true), set_config('request.jwt.claims', '{"role":"service_role"}', true)`);
         if (b.action === 'start') {
           const i = (await c.query('select public.payment_open_intent($1) j', [b.token])).rows[0].j;
-          if (i.provider !== 'sandbox') throw Object.assign(new Error('Online payment is not available yet. Please call IsiFleets.'), { status: 502 });
+          if (i.provider !== 'sandbox') throw Object.assign(new Error('Online payment is not available yet. Please call the operator.'), { status: 502 });
           const checkout = `/track/${b.token}/pay-test/${i.intent_id}`;
           await c.query('select public.payment_set_checkout($1, $2, $3)', [i.intent_id, `SANDBOX-${i.intent_id.slice(0, 8).toUpperCase()}`, checkout]);
           return { checkout_url: checkout, amount: i.amount, currency: i.currency, is_sandbox: i.is_sandbox, reference: i.reference, expires_at: i.expires_at };
         }
         if (b.action === 'sandbox_result') {
-          const mode = (await c.query("select value #>> '{}' v from public.settings where key = 'online_payment_provider'")).rows[0]?.v;
+          const mode = (await c.query('select public.payment_provider_mode($1) v', [b.intent_id])).rows[0]?.v;
           if (mode !== 'sandbox') throw Object.assign(new Error('Test mode is off'), { status: 403 });
           const r = (await c.query('select i.id, i.amount, i.provider_ref from public.payment_intents i join public.bookings bk on bk.id = i.booking_id where i.id = $1 and bk.tracking_token = $2 and i.is_sandbox', [b.intent_id, b.token])).rows[0];
           if (!r) throw Object.assign(new Error('Payment not found'), { status: 404 });

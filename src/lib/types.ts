@@ -1,4 +1,17 @@
-export type AppRole = 'super_admin' | 'dispatcher' | 'driver' | 'vehicle_owner';
+/** Compatibility role used by the app (operator owners and admins are both 'super_admin'). */
+export type AppRole = 'super_admin' | 'dispatcher' | 'driver' | 'vehicle_owner' | 'finance_officer' | 'fleet_manager' | 'customer';
+/** Role inside one operator (tenant). */
+export type TenantRole = 'operator_owner' | 'operator_admin' | 'dispatcher' | 'finance_officer' | 'fleet_manager'
+  | 'driver' | 'vehicle_owner' | 'customer';
+export type PlatformRole = 'platform_owner' | 'platform_admin' | 'platform_support' | 'platform_finance' | 'platform_service_agent';
+export interface TenantSummary { id: string; slug: string; name: string; status: string; operating_model: string; booking_prefix: string }
+export interface MembershipSummary { tenant_id: string; name: string; role: TenantRole; expires_at: string | null; via_platform_grant: boolean; mfa_required: boolean }
+/** Result of the my_context() database function: what the signed-in user can do right now. */
+export interface MyContext {
+  user_id: string; aal: 'aal1' | 'aal2';
+  tenant: TenantSummary | null; role: TenantRole | null; app_role: AppRole | null; via_platform_grant: boolean;
+  memberships: MembershipSummary[]; platform_role: PlatformRole | null; platform_active: boolean;
+}
 export type BookingStatus =
   | 'pending' | 'confirmed' | 'assigned' | 'accepted' | 'driver_en_route'
   | 'driver_arrived' | 'passenger_picked_up' | 'trip_completed' | 'cancelled' | 'declined' | 'expired';

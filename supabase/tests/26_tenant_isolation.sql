@@ -558,6 +558,14 @@ select test.fails(format($$select public._admin_add_member(%L, auth.uid(), 'oper
   'the account-linking helper is server-only');
 reset role;
 
+-- a removed staff member is not brought back by an auth metadata change
+reset role;
+update public.tenant_memberships set is_active = false where user_id = test.uid('fin2@op2.test');
+update auth.users set raw_app_meta_data = '{"role":"finance_officer","provider":"google"}' where email = 'fin2@op2.test';
+select test.ok((select not is_active from public.tenant_memberships where user_id = test.uid('fin2@op2.test'))
+               and (select role is null from public.profiles where id = test.uid('fin2@op2.test')),
+  'a disabled account stays disabled when its sign-in metadata changes');
+
 -- ---------------------------------------------------------------- integrity
 select test.ok((select count(*) from public.tenant_integrity_report() where missing_tenant > 0 or cross_tenant_links > 0) = 0,
   'integrity clean after all cross-operator attempts');
